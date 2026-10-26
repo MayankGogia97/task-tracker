@@ -1,0 +1,9 @@
+{
+	"id": "task-tracker",
+	"name": "Task Tracker",
+	"version": "0.1.0",
+	"minAppVersion": "1.4.0",
+	"description": "Track how often you do tasks, on a calendar.",
+	"author": "You",
+	"isDesktopOnly": false
+}
