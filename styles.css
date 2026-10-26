@@ -191,3 +191,23 @@
 	background: none;
 	cursor: pointer;
 }
+
+.tt-delete {
+	margin-left: auto;
+	color: var(--text-error);
+}
+
+.tt-delete:hover {
+	color: var(--text-error);
+}
+
+.tt-confirm-input {
+	width: 100%;
+	margin: 4px 0 16px;
+}
+
+.tt-confirm-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}

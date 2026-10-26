@@ -1,4 +1,4 @@
-import { Platform, moment, setIcon } from 'obsidian';
+import { App, Modal, Platform, moment, setIcon } from 'obsidian';
 import type TaskTrackerPlugin from './main';
 import { COLORS, LogEntry } from './types';
 
@@ -40,14 +40,16 @@ export class CalendarPopup {
 
 	// Close when you click anywhere outside the popup (or its button)
 	onOutside = (e: Event) => {
-		const target = e.target as Node;
+		const target = e.target as HTMLElement;
 		if (this.el.contains(target)) return;
 		if (this.anchor && this.anchor.contains(target)) return;
+		if (target.closest?.('.modal-container')) return; // clicks inside the confirm dialog
 		this.close();
 	};
 
 	onKey = (e: KeyboardEvent) => {
 		if (e.key !== 'Escape') return;
+		if (document.querySelector('.modal-container')) return; // let the dialog handle it
 		if (this.editingTaskId) {
 			this.editingTaskId = null;
 			this.render();
@@ -242,6 +244,24 @@ export class CalendarPopup {
 					dot.style.backgroundColor = pendingColor;
 					highlight();
 				};
+
+				const del = swatches.createEl('button', {
+					cls: 'tt-icon-btn tt-delete',
+				});
+				setIcon(del, 'trash-2');
+				del.ariaLabel = 'Delete task';
+				del.onclick = () => {
+					new ConfirmDeleteModal(
+						this.plugin.app,
+						task.name,
+						async () => {
+							await this.plugin.deleteTask(task.id);
+							this.editingTaskId = null;
+							this.render();
+						},
+					).open();
+				};
+
 				highlight();
 
 				const commit = async () => {
@@ -319,5 +339,64 @@ export class CalendarPopup {
 			this.focusNewTask = false;
 			input.focus();
 		}
+	}
+}
+
+class ConfirmDeleteModal extends Modal {
+	taskName: string;
+	onConfirm: () => void;
+
+	constructor(app: App, taskName: string, onConfirm: () => void) {
+		super(app);
+		this.taskName = taskName;
+		this.onConfirm = onConfirm;
+	}
+
+	onOpen() {
+		const { contentEl } = this;
+		const phrase = `Delete ${this.taskName}`;
+
+		contentEl.createEl('h3', { text: `Delete "${this.taskName}"?` });
+		contentEl.createEl('p', {
+			text: 'This removes the task from your calendar. Your logged history stays in the TaskTracker files but will no longer be shown.',
+		});
+
+		const label = contentEl.createEl('p');
+		label.appendText('Type ');
+		label.createEl('strong', { text: phrase });
+		label.appendText(' to confirm:');
+
+		const input = contentEl.createEl('input', {
+			type: 'text',
+			cls: 'tt-confirm-input',
+		});
+
+		const buttons = contentEl.createDiv({ cls: 'tt-confirm-buttons' });
+		const cancel = buttons.createEl('button', { text: 'Cancel' });
+		const confirm = buttons.createEl('button', {
+			text: 'Delete this task',
+			cls: 'mod-warning',
+		});
+		confirm.disabled = true;
+
+		// Unlocks only on an exact match (case-sensitive, like GitHub)
+		input.oninput = () => {
+			confirm.disabled = input.value !== phrase;
+		};
+		input.onkeydown = (e) => {
+			if (e.key === 'Enter' && !confirm.disabled) confirm.click();
+		};
+
+		cancel.onclick = () => this.close();
+		confirm.onclick = () => {
+			this.close();
+			this.onConfirm();
+		};
+
+		input.focus();
+	}
+
+	onClose() {
+		this.contentEl.empty();
 	}
 }

@@ -65,6 +65,11 @@ export default class TaskTrackerPlugin extends Plugin {
 		await this.saveSettings();
 	}
 
+	async deleteTask(id: string) {
+		this.settings.tasks = this.settings.tasks.filter((t) => t.id !== id);
+		await this.saveSettings();
+	}
+
 	async loadSettings() {
 		const saved = await this.loadData();
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
