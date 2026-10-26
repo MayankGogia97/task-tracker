@@ -1,6 +1,12 @@
 import { App, Modal, Platform, moment, setIcon } from 'obsidian';
 import type TaskTrackerPlugin from './main';
-import { COLORS, LogEntry } from './types';
+import { COLORS } from './types';
+
+interface Change {
+	taskId: string;
+	date: string;
+	count: number;
+}
 
 export class CalendarPopup {
 	plugin: TaskTrackerPlugin;
@@ -9,8 +15,17 @@ export class CalendarPopup {
 	el: HTMLDivElement;
 	month: moment.Moment;
 	selected: string; // the day shown in the panel, "2026-10-26"
+
 	focusNewTask = false;
 	editingTaskId: string | null = null;
+	mode: 'days' | 'months' | 'years' = 'days';
+	pickerYear = 0;
+	decadeStart = 0;
+
+	cache = new Map<string, Map<string, number>>(); // saved counts, per month
+	pending = new Map<string, Change>(); // unsaved drafts
+	closed = false;
+	lastWheel = 0;
 
 	constructor(
 		plugin: TaskTrackerPlugin,
@@ -31,34 +46,123 @@ export class CalendarPopup {
 		await this.render();
 	}
 
-	close() {
+	// save = true keeps the drafts, false throws them away
+	async close(save = false) {
+		if (this.closed) return;
+		this.closed = true;
 		document.removeEventListener('pointerdown', this.onOutside, true);
 		document.removeEventListener('keydown', this.onKey, true);
 		this.el.remove();
+		if (save && this.pending.size > 0) {
+			await this.plugin.store.setMany([...this.pending.values()]);
+		}
 		this.onClosed();
 	}
 
-	// Close when you click anywhere outside the popup (or its button)
+	// Clicking outside the popup saves and closes
 	onOutside = (e: Event) => {
 		const target = e.target as HTMLElement;
 		if (this.el.contains(target)) return;
 		if (this.anchor && this.anchor.contains(target)) return;
 		if (target.closest?.('.modal-container')) return; // clicks inside the confirm dialog
-		this.close();
+
+		// If you were typing a count, commit it before saving
+		const active = document.activeElement as HTMLElement | null;
+		if (active && this.el.contains(active)) active.blur();
+
+		void this.close(true);
 	};
 
 	onKey = (e: KeyboardEvent) => {
 		if (e.key !== 'Escape') return;
 		if (document.querySelector('.modal-container')) return; // let the dialog handle it
+		const target = e.target as HTMLElement | null;
+		if (target?.classList?.contains('tt-count-input')) return; // the input handles it
+
+		if (this.mode !== 'days') {
+			this.mode = 'days';
+			this.render();
+			return;
+		}
 		if (this.editingTaskId) {
 			this.editingTaskId = null;
 			this.render();
 			return;
 		}
-		this.close();
+		void this.close(false); // plain calendar: discard drafts and close
 	};
 
-	// Put the popup next to the button (or in the middle on mobile)
+	// ---------- counts (saved values + drafts) ----------
+
+	async ensureMonth(month: string) {
+		if (this.cache.has(month)) return;
+		const entries = await this.plugin.store.load(month);
+		const map = new Map<string, number>();
+		for (const e of entries) {
+			const key = `${e.date}|${e.taskId}`;
+			map.set(key, (map.get(key) ?? 0) + e.count);
+		}
+		this.cache.set(month, map);
+	}
+
+	getCount(date: string, taskId: string): number {
+		const key = `${date}|${taskId}`;
+		const draft = this.pending.get(key);
+		if (draft) return draft.count;
+		return this.cache.get(date.slice(0, 7))?.get(key) ?? 0;
+	}
+
+	setCount(date: string, taskId: string, value: number) {
+		const n = Math.min(9999, Math.max(0, Math.floor(value)));
+		const key = `${date}|${taskId}`;
+		const saved = this.cache.get(date.slice(0, 7))?.get(key) ?? 0;
+		if (n === saved)
+			this.pending.delete(key); // back to the saved value: not a change
+		else this.pending.set(key, { taskId, date, count: n });
+	}
+
+	adjust(taskId: string, delta: number) {
+		this.setCount(
+			this.selected,
+			taskId,
+			this.getCount(this.selected, taskId) + delta,
+		);
+		this.render();
+	}
+
+	// Turn the count number into a text box
+	startTyping(countEl: HTMLElement, taskId: string) {
+		const input = createEl('input', {
+			type: 'number',
+			cls: 'tt-count-input',
+		});
+		input.value = String(this.getCount(this.selected, taskId));
+		countEl.replaceWith(input);
+
+		let done = false;
+		const commit = () => {
+			if (done) return;
+			done = true;
+			const n = parseInt(input.value, 10);
+			if (!Number.isNaN(n)) this.setCount(this.selected, taskId, n);
+			this.render();
+		};
+
+		input.onkeydown = (e) => {
+			if (e.key === 'Enter') commit();
+			else if (e.key === 'Escape') {
+				e.stopPropagation();
+				done = true; // cancel this edit only
+				this.render();
+			}
+		};
+		input.onblur = commit;
+		input.focus();
+		input.select();
+	}
+
+	// ---------- positioning ----------
+
 	position() {
 		const w = this.el.offsetWidth;
 		const h = this.el.offsetHeight;
@@ -80,44 +184,52 @@ export class CalendarPopup {
 		this.el.style.top = `${top}px`;
 	}
 
+	// ---------- drawing ----------
+
 	async render() {
-		const viewMonth = this.month.format('YYYY-MM');
-		const selMonth = this.selected.slice(0, 7);
+		if (this.closed) return;
+		const root = this.el;
 
-		// Load the month on screen, and the selected day's month if different
-		const entries = await this.plugin.store.load(viewMonth);
-		const selEntries =
-			selMonth === viewMonth
-				? entries
-				: await this.plugin.store.load(selMonth);
-
-		// Total per day per task: "2026-10-26|taskid" -> 3
-		const counts = new Map<string, number>();
-		for (const e of entries) {
-			const key = `${e.date}|${e.taskId}`;
-			counts.set(key, (counts.get(key) ?? 0) + e.count);
+		// Month / year pickers replace the whole popup content
+		if (this.mode !== 'days') {
+			root.empty();
+			if (this.mode === 'months') this.drawMonthPicker(root);
+			else this.drawYearPicker(root);
+			this.position();
+			return;
 		}
 
-		const root = this.el;
+		await this.ensureMonth(this.month.format('YYYY-MM'));
+		await this.ensureMonth(this.selected.slice(0, 7));
+		if (this.closed || this.mode !== 'days') return; // things changed while loading
+
 		root.empty();
-
 		this.drawHeader(root);
-		this.drawGrid(root, counts);
-		this.drawDayPanel(root, selEntries);
+		this.drawGrid(root);
+		this.drawDayPanel(root);
 		this.drawAddTask(root);
-
+		this.drawUnsaved(root);
 		this.position();
 	}
 
 	drawHeader(root: HTMLElement) {
 		const header = root.createDiv({ cls: 'tt-header' });
-		const prev = header.createEl('button', { text: '‹', cls: 'tt-nav' });
-		header.createDiv({
-			cls: 'tt-title',
-			text: this.month.format('MMMM YYYY'),
-		});
-		const next = header.createEl('button', { text: '›', cls: 'tt-nav' });
 
+		const year = header.createDiv({
+			cls: 'tt-year tt-clickable',
+			text: this.month.format('YYYY'),
+		});
+		year.onclick = () => this.openYears();
+
+		const row = header.createDiv({ cls: 'tt-month-row' });
+		const prev = row.createEl('button', { text: '‹', cls: 'tt-nav' });
+		const month = row.createDiv({
+			cls: 'tt-month tt-clickable',
+			text: this.month.format('MMMM'),
+		});
+		const next = row.createEl('button', { text: '›', cls: 'tt-nav' });
+
+		month.onclick = () => this.openMonths();
 		prev.onclick = () => {
 			this.month.subtract(1, 'month');
 			this.render();
@@ -128,11 +240,111 @@ export class CalendarPopup {
 		};
 	}
 
-	drawGrid(root: HTMLElement, counts: Map<string, number>) {
+	openMonths() {
+		this.pickerYear = this.month.year();
+		this.editingTaskId = null;
+		this.mode = 'months';
+		this.render();
+	}
+
+	openYears() {
+		this.decadeStart = Math.floor(this.month.year() / 10) * 10;
+		this.editingTaskId = null;
+		this.mode = 'years';
+		this.render();
+	}
+
+	drawMonthPicker(root: HTMLElement) {
+		const header = root.createDiv({ cls: 'tt-picker-header' });
+		const prev = header.createEl('button', { text: '‹', cls: 'tt-nav' });
+		const title = header.createDiv({
+			cls: 'tt-month tt-clickable',
+			text: String(this.pickerYear),
+		});
+		const next = header.createEl('button', { text: '›', cls: 'tt-nav' });
+
+		prev.onclick = () => {
+			this.pickerYear -= 1;
+			this.render();
+		};
+		next.onclick = () => {
+			this.pickerYear += 1;
+			this.render();
+		};
+		title.onclick = () => {
+			this.decadeStart = Math.floor(this.pickerYear / 10) * 10;
+			this.mode = 'years';
+			this.render();
+		};
+
+		const grid = root.createDiv({ cls: 'tt-picker-grid' });
+		const now = moment();
+
+		for (let m = 0; m < 12; m++) {
+			const cell = grid.createDiv({
+				cls: 'tt-picker-cell',
+				text: moment([2000, m, 1]).format('MMM'),
+			});
+			if (
+				this.month.year() === this.pickerYear &&
+				this.month.month() === m
+			) {
+				cell.addClass('tt-picker-selected');
+			}
+			if (now.year() === this.pickerYear && now.month() === m) {
+				cell.addClass('tt-picker-today');
+			}
+			cell.onclick = () => {
+				this.month = moment([this.pickerYear, m, 1]);
+				this.mode = 'days';
+				this.render();
+			};
+		}
+	}
+
+	drawYearPicker(root: HTMLElement) {
+		const header = root.createDiv({ cls: 'tt-picker-header' });
+		const prev = header.createEl('button', { text: '‹', cls: 'tt-nav' });
+		header.createDiv({
+			cls: 'tt-month',
+			text: `${this.decadeStart} – ${this.decadeStart + 9}`,
+		});
+		const next = header.createEl('button', { text: '›', cls: 'tt-nav' });
+
+		prev.onclick = () => {
+			this.decadeStart -= 10;
+			this.render();
+		};
+		next.onclick = () => {
+			this.decadeStart += 10;
+			this.render();
+		};
+
+		const grid = root.createDiv({ cls: 'tt-picker-grid' });
+		const thisYear = moment().year();
+
+		// 12 cells: one year before the decade, the decade, one year after
+		for (let y = this.decadeStart - 1; y <= this.decadeStart + 10; y++) {
+			const cell = grid.createDiv({
+				cls: 'tt-picker-cell',
+				text: String(y),
+			});
+			if (y < this.decadeStart || y > this.decadeStart + 9)
+				cell.addClass('tt-picker-dim');
+			if (y === this.month.year()) cell.addClass('tt-picker-selected');
+			if (y === thisYear) cell.addClass('tt-picker-today');
+			cell.onclick = () => {
+				this.pickerYear = y;
+				this.mode = 'months';
+				this.render();
+			};
+		}
+	}
+
+	drawGrid(root: HTMLElement) {
 		const grid = root.createDiv({ cls: 'tt-grid' });
 		const start = this.plugin.settings.weekStartsOn;
 
-		// Weekday letters
 		for (let i = 0; i < 7; i++) {
 			grid.createDiv({
 				cls: 'tt-weekday',
@@ -142,7 +354,6 @@ export class CalendarPopup {
 			});
 		}
 
-		// Empty cells before the 1st
 		const offset = (this.month.day() - start + 7) % 7;
 		for (let i = 0; i < offset; i++) {
 			grid.createDiv({ cls: 'tt-day tt-empty' });
@@ -157,10 +368,10 @@ export class CalendarPopup {
 
 			cell.createDiv({ cls: 'tt-daynum', text: String(d) });
 
-			// One small colored dot per task done that day
+			// One small colored dot per task done that day (drafts included)
 			const dots = cell.createDiv({ cls: 'tt-dots' });
 			for (const task of this.plugin.settings.tasks) {
-				if ((counts.get(`${date}|${task.id}`) ?? 0) > 0) {
+				if (this.getCount(date, task.id) > 0) {
 					const dot = dots.createSpan({ cls: 'tt-dot' });
 					dot.style.backgroundColor = task.color;
 				}
@@ -173,7 +384,7 @@ export class CalendarPopup {
 		}
 	}
 
-	drawDayPanel(root: HTMLElement, selEntries: LogEntry[]) {
+	drawDayPanel(root: HTMLElement) {
 		const panel = root.createDiv({ cls: 'tt-panel' });
 		panel.createDiv({
 			cls: 'tt-panel-title',
@@ -194,7 +405,7 @@ export class CalendarPopup {
 			const dot = row.createSpan({ cls: 'tt-dot' });
 			dot.style.backgroundColor = task.color;
 
-			// --- Edit mode: name, color swatches, save ---
+			// --- Edit mode: name, color swatches, delete, save ---
 			if (this.editingTaskId === task.id) {
 				let pendingColor = task.color;
 
@@ -208,7 +419,6 @@ export class CalendarPopup {
 					cls: 'tt-step',
 				});
 
-				// Swatch strip under the row
 				const swatches = panel.createDiv({ cls: 'tt-swatches' });
 				const swatchEls: HTMLElement[] = [];
 
@@ -233,7 +443,6 @@ export class CalendarPopup {
 					swatchEls.push(s);
 				});
 
-				// Any color you like
 				const custom = swatches.createEl('input', {
 					type: 'color',
 					cls: 'tt-custom',
@@ -261,7 +470,6 @@ export class CalendarPopup {
 						},
 					).open();
 				};
-
 				highlight();
 
 				const commit = async () => {
@@ -284,32 +492,41 @@ export class CalendarPopup {
 			}
 
 			// --- Normal mode ---
-			const count = selEntries
-				.filter((e) => e.taskId === task.id && e.date === this.selected)
-				.reduce((sum, e) => sum + e.count, 0);
-
 			row.createSpan({ cls: 'tt-name', text: task.name });
 
 			const edit = row.createEl('button', { cls: 'tt-icon-btn' });
 			setIcon(edit, 'pencil');
-			edit.ariaLabel = 'Rename task';
+			edit.ariaLabel = 'Edit task';
 			edit.onclick = () => {
 				this.editingTaskId = task.id;
 				this.render();
 			};
 
 			const minus = row.createEl('button', { text: '−', cls: 'tt-step' });
-			row.createSpan({ cls: 'tt-count', text: String(count) });
+			const countEl = row.createSpan({
+				cls: 'tt-count tt-count-click',
+				text: String(this.getCount(this.selected, task.id)),
+			});
+			countEl.title = 'Click to type, scroll to change';
 			const plus = row.createEl('button', { text: '+', cls: 'tt-step' });
 
-			minus.onclick = async () => {
-				await this.plugin.store.add(task.id, this.selected, -1);
-				this.render();
-			};
-			plus.onclick = async () => {
-				await this.plugin.store.add(task.id, this.selected, 1);
-				this.render();
-			};
+			minus.onclick = () => this.adjust(task.id, -1);
+			plus.onclick = () => this.adjust(task.id, 1);
+			countEl.onclick = () => this.startTyping(countEl, task.id);
+
+			// Scroll up = +1, scroll down = -1 (limited so a trackpad doesn't race)
+			countEl.addEventListener(
+				'wheel',
+				(e: WheelEvent) => {
+					e.preventDefault();
+					if (e.deltaY === 0) return;
+					const now = Date.now();
+					if (now - this.lastWheel < 60) return;
+					this.lastWheel = now;
+					this.adjust(task.id, e.deltaY < 0 ? 1 : -1);
+				},
+				{ passive: false },
+			);
 		}
 	}
 
@@ -326,7 +543,7 @@ export class CalendarPopup {
 			const name = input.value.trim();
 			if (!name) return;
 			await this.plugin.addTask(name);
-			this.focusNewTask = true; // so you can type the next one straight away
+			this.focusNewTask = true;
 			this.render();
 		};
 
@@ -339,6 +556,22 @@ export class CalendarPopup {
 			this.focusNewTask = false;
 			input.focus();
 		}
+	}
+
+	drawUnsaved(root: HTMLElement) {
+		if (this.pending.size === 0) return;
+		const hint = root.createDiv({ cls: 'tt-unsaved' });
+		hint.createSpan({
+			text: 'Unsaved · click outside to save, Esc to discard',
+		});
+		const discard = hint.createEl('button', {
+			text: 'Discard',
+			cls: 'tt-link',
+		});
+		discard.onclick = () => {
+			this.pending.clear();
+			this.render();
+		};
 	}
 }
 
@@ -379,7 +612,6 @@ class ConfirmDeleteModal extends Modal {
 		});
 		confirm.disabled = true;
 
-		// Unlocks only on an exact match (case-sensitive, like GitHub)
 		input.oninput = () => {
 			confirm.disabled = input.value !== phrase;
 		};

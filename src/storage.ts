@@ -47,4 +47,34 @@ export class LogStore {
 		const cleaned = entries.filter((e) => e.count > 0);
 		await this.save(month, cleaned);
 	}
+
+	// Sets exact counts for many task/date pairs at once (one file write per month)
+	async setMany(
+		changes: { taskId: string; date: string; count: number }[],
+	): Promise<void> {
+		const byMonth = new Map<string, typeof changes>();
+		for (const c of changes) {
+			const month = c.date.slice(0, 7);
+			const list = byMonth.get(month) ?? [];
+			list.push(c);
+			byMonth.set(month, list);
+		}
+
+		for (const [month, list] of byMonth) {
+			let entries = await this.load(month);
+			for (const c of list) {
+				entries = entries.filter(
+					(e) => !(e.taskId === c.taskId && e.date === c.date),
+				);
+				if (c.count > 0) {
+					entries.push({
+						taskId: c.taskId,
+						date: c.date,
+						count: c.count,
+					});
+				}
+			}
+			await this.save(month, entries);
+		}
+	}
 }

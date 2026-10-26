@@ -37,7 +37,7 @@ export default class TaskTrackerPlugin extends Plugin {
 
 	togglePopup() {
 		if (this.popup) {
-			this.popup.close();
+			this.popup.close(true);
 			return;
 		}
 		this.popup = new CalendarPopup(this, this.ribbonEl, () => {
