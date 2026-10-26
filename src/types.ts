@@ -19,3 +19,12 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	tasks: [],
 	weekStartsOn: 1,
 };
+
+export const COLORS = [
+	'#4f8ef7',
+	'#e5534b',
+	'#3fb950',
+	'#d29922',
+	'#a371f7',
+	'#f778ba',
+];

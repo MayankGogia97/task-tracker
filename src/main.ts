@@ -1,17 +1,8 @@
 import { Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, TrackerSettings } from './types';
+import { COLORS, DEFAULT_SETTINGS, TrackerSettings } from './types';
 import { LogStore } from './storage';
 import { CalendarPopup } from './view';
 import { TrackerSettingTab } from './settings';
-
-const COLORS = [
-	'#4f8ef7',
-	'#e5534b',
-	'#3fb950',
-	'#d29922',
-	'#a371f7',
-	'#f778ba',
-];
 
 export default class TaskTrackerPlugin extends Plugin {
 	settings!: TrackerSettings;
@@ -66,10 +57,11 @@ export default class TaskTrackerPlugin extends Plugin {
 		await this.saveSettings();
 	}
 
-	async renameTask(id: string, name: string) {
+	async updateTask(id: string, changes: { name?: string; color?: string }) {
 		const task = this.settings.tasks.find((t) => t.id === id);
 		if (!task) return;
-		task.name = name;
+		if (changes.name) task.name = changes.name;
+		if (changes.color) task.color = changes.color;
 		await this.saveSettings();
 	}
 

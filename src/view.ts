@@ -1,6 +1,6 @@
 import { Platform, moment, setIcon } from 'obsidian';
 import type TaskTrackerPlugin from './main';
-import { LogEntry } from './types';
+import { COLORS, LogEntry } from './types';
 
 export class CalendarPopup {
 	plugin: TaskTrackerPlugin;
@@ -192,8 +192,10 @@ export class CalendarPopup {
 			const dot = row.createSpan({ cls: 'tt-dot' });
 			dot.style.backgroundColor = task.color;
 
-			// --- Rename mode: input + save button ---
+			// --- Edit mode: name, color swatches, save ---
 			if (this.editingTaskId === task.id) {
+				let pendingColor = task.color;
+
 				const input = row.createEl('input', {
 					type: 'text',
 					cls: 'tt-input',
@@ -204,11 +206,50 @@ export class CalendarPopup {
 					cls: 'tt-step',
 				});
 
+				// Swatch strip under the row
+				const swatches = panel.createDiv({ cls: 'tt-swatches' });
+				const swatchEls: HTMLElement[] = [];
+
+				const highlight = () => {
+					swatchEls.forEach((el, i) =>
+						el.toggleClass(
+							'tt-swatch-on',
+							COLORS[i] === pendingColor,
+						),
+					);
+				};
+
+				COLORS.forEach((c) => {
+					const s = swatches.createSpan({ cls: 'tt-swatch' });
+					s.style.backgroundColor = c;
+					s.onclick = () => {
+						pendingColor = c;
+						dot.style.backgroundColor = c;
+						custom.value = c;
+						highlight();
+					};
+					swatchEls.push(s);
+				});
+
+				// Any color you like
+				const custom = swatches.createEl('input', {
+					type: 'color',
+					cls: 'tt-custom',
+				});
+				custom.value = pendingColor;
+				custom.oninput = () => {
+					pendingColor = custom.value;
+					dot.style.backgroundColor = pendingColor;
+					highlight();
+				};
+				highlight();
+
 				const commit = async () => {
-					const name = input.value.trim();
-					if (name && name !== task.name) {
-						await this.plugin.renameTask(task.id, name);
-					}
+					const name = input.value.trim() || task.name;
+					await this.plugin.updateTask(task.id, {
+						name,
+						color: pendingColor,
+					});
 					this.editingTaskId = null;
 					this.render();
 				};
@@ -219,7 +260,7 @@ export class CalendarPopup {
 				};
 				input.focus();
 				input.select();
-				continue; // skip the normal row below
+				continue;
 			}
 
 			// --- Normal mode ---

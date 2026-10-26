@@ -162,3 +162,32 @@
 	width: 14px;
 	height: 14px;
 }
+
+.tt-swatches {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 2px 0 8px 14px;
+}
+
+.tt-swatch {
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	cursor: pointer;
+	border: 2px solid transparent;
+	box-sizing: border-box;
+}
+
+.tt-swatch-on {
+	border-color: var(--text-normal);
+}
+
+.tt-custom {
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	background: none;
+	cursor: pointer;
+}
