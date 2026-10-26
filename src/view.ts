@@ -1,4 +1,4 @@
-import { Platform, moment } from 'obsidian';
+import { Platform, moment, setIcon } from 'obsidian';
 import type TaskTrackerPlugin from './main';
 import { LogEntry } from './types';
 
@@ -10,6 +10,7 @@ export class CalendarPopup {
 	month: moment.Moment;
 	selected: string; // the day shown in the panel, "2026-10-26"
 	focusNewTask = false;
+	editingTaskId: string | null = null;
 
 	constructor(
 		plugin: TaskTrackerPlugin,
@@ -46,7 +47,13 @@ export class CalendarPopup {
 	};
 
 	onKey = (e: KeyboardEvent) => {
-		if (e.key === 'Escape') this.close();
+		if (e.key !== 'Escape') return;
+		if (this.editingTaskId) {
+			this.editingTaskId = null;
+			this.render();
+			return;
+		}
+		this.close();
 	};
 
 	// Put the popup next to the button (or in the middle on mobile)
@@ -181,14 +188,54 @@ export class CalendarPopup {
 		}
 
 		for (const task of tasks) {
+			const row = panel.createDiv({ cls: 'tt-row' });
+			const dot = row.createSpan({ cls: 'tt-dot' });
+			dot.style.backgroundColor = task.color;
+
+			// --- Rename mode: input + save button ---
+			if (this.editingTaskId === task.id) {
+				const input = row.createEl('input', {
+					type: 'text',
+					cls: 'tt-input',
+				});
+				input.value = task.name;
+				const save = row.createEl('button', {
+					text: '✓',
+					cls: 'tt-step',
+				});
+
+				const commit = async () => {
+					const name = input.value.trim();
+					if (name && name !== task.name) {
+						await this.plugin.renameTask(task.id, name);
+					}
+					this.editingTaskId = null;
+					this.render();
+				};
+
+				save.onclick = commit;
+				input.onkeydown = (e) => {
+					if (e.key === 'Enter') commit();
+				};
+				input.focus();
+				input.select();
+				continue; // skip the normal row below
+			}
+
+			// --- Normal mode ---
 			const count = selEntries
 				.filter((e) => e.taskId === task.id && e.date === this.selected)
 				.reduce((sum, e) => sum + e.count, 0);
 
-			const row = panel.createDiv({ cls: 'tt-row' });
-			const dot = row.createSpan({ cls: 'tt-dot' });
-			dot.style.backgroundColor = task.color;
 			row.createSpan({ cls: 'tt-name', text: task.name });
+
+			const edit = row.createEl('button', { cls: 'tt-icon-btn' });
+			setIcon(edit, 'pencil');
+			edit.ariaLabel = 'Rename task';
+			edit.onclick = () => {
+				this.editingTaskId = task.id;
+				this.render();
+			};
 
 			const minus = row.createEl('button', { text: '−', cls: 'tt-step' });
 			row.createSpan({ cls: 'tt-count', text: String(count) });

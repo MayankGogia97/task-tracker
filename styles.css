@@ -145,3 +145,20 @@
 	flex: 1;
 	min-width: 0;
 }
+
+.tt-icon-btn {
+	background: none;
+	box-shadow: none;
+	padding: 2px 4px;
+	color: var(--text-faint);
+	height: auto;
+}
+
+.tt-icon-btn:hover {
+	color: var(--text-normal);
+}
+
+.tt-icon-btn svg {
+	width: 14px;
+	height: 14px;
+}

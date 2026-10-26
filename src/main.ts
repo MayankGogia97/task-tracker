@@ -66,6 +66,13 @@ export default class TaskTrackerPlugin extends Plugin {
 		await this.saveSettings();
 	}
 
+	async renameTask(id: string, name: string) {
+		const task = this.settings.tasks.find((t) => t.id === id);
+		if (!task) return;
+		task.name = name;
+		await this.saveSettings();
+	}
+
 	async loadSettings() {
 		const saved = await this.loadData();
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
