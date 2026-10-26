@@ -1,33 +1,86 @@
 import { App } from 'obsidian';
 import { LogEntry } from './types';
 
-const FOLDER = 'TaskTracker';
+const OLD_FOLDER = 'TaskTracker';
+const NEW_FOLDER_NAME = 'task-tracker-data';
 
 export class LogStore {
 	app: App;
+	folder: string;
 
 	constructor(app: App) {
 		this.app = app;
+		// configDir is ".obsidian" unless you've renamed it
+		this.folder = `${app.vault.configDir}/${NEW_FOLDER_NAME}`;
 	}
 
 	private path(month: string): string {
-		return `${FOLDER}/${month}.json`; // month looks like "2026-10"
+		return `${this.folder}/${month}.json`; // month looks like "2026-10"
+	}
+
+	private async ensureFolder(): Promise<void> {
+		const adapter = this.app.vault.adapter;
+		if (!(await adapter.exists(this.folder))) {
+			await adapter.mkdir(this.folder);
+		}
+	}
+
+	// Moves files from the old visible TaskTracker folder. Safe to run every start.
+	async migrateOldFolder(): Promise<void> {
+		const adapter = this.app.vault.adapter;
+		if (!(await adapter.exists(OLD_FOLDER))) return;
+
+		const listing = await adapter.list(OLD_FOLDER);
+		await this.ensureFolder();
+
+		let leftBehind = listing.folders.length;
+		for (const file of listing.files) {
+			const name = file.split('/').pop();
+			if (!name || !name.endsWith('.json')) {
+				leftBehind++;
+				continue;
+			}
+			const target = `${this.folder}/${name}`;
+
+			// Never overwrite data that already exists in the new location
+			if (await adapter.exists(target)) {
+				leftBehind++;
+				continue;
+			}
+
+			const text = await adapter.read(file);
+			await adapter.write(target, text);
+
+			// Only delete the original after confirming the copy is identical
+			if ((await adapter.read(target)) === text) {
+				await adapter.remove(file);
+			} else {
+				leftBehind++;
+			}
+		}
+
+		// Remove the old folder only if it's now empty
+		if (leftBehind === 0) {
+			await adapter.rmdir(OLD_FOLDER, false);
+		}
 	}
 
 	async load(month: string): Promise<LogEntry[]> {
 		const adapter = this.app.vault.adapter;
 		const p = this.path(month);
 		if (!(await adapter.exists(p))) return [];
-		const text = await adapter.read(p);
-		return JSON.parse(text);
+		const data = JSON.parse(await adapter.read(p));
+		// Old files are a plain array; newer ones are { version, entries }
+		return Array.isArray(data) ? data : data.entries;
 	}
 
 	private async save(month: string, entries: LogEntry[]): Promise<void> {
-		const adapter = this.app.vault.adapter;
-		if (!(await adapter.exists(FOLDER))) {
-			await adapter.mkdir(FOLDER);
-		}
-		await adapter.write(this.path(month), JSON.stringify(entries, null, 2));
+		await this.ensureFolder();
+		const file = { version: 1, entries };
+		await this.app.vault.adapter.write(
+			this.path(month),
+			JSON.stringify(file, null, 2),
+		);
 	}
 
 	// delta is +1 or -1
@@ -44,8 +97,10 @@ export class LogStore {
 			entries.push({ taskId, date, count: delta });
 		}
 
-		const cleaned = entries.filter((e) => e.count > 0);
-		await this.save(month, cleaned);
+		await this.save(
+			month,
+			entries.filter((e) => e.count > 0),
+		);
 	}
 
 	// Sets exact counts for many task/date pairs at once (one file write per month)
