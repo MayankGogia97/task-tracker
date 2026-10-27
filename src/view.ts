@@ -18,6 +18,7 @@ export class CalendarPopup {
 
 	focusNewTask = false;
 	editingTaskId: string | null = null;
+	filterOpen = false;
 	mode: 'days' | 'months' | 'years' = 'days';
 	pickerYear = 0;
 	decadeStart = 0;
@@ -84,6 +85,13 @@ export class CalendarPopup {
 			this.render();
 			return;
 		}
+
+		if (this.filterOpen) {
+			this.filterOpen = false;
+			this.render();
+			return;
+		}
+
 		if (this.editingTaskId) {
 			this.editingTaskId = null;
 			this.render();
@@ -205,6 +213,7 @@ export class CalendarPopup {
 
 		root.empty();
 		this.drawHeader(root);
+		this.drawFilter(root);
 		this.drawGrid(root);
 		this.drawDayPanel(root);
 		this.drawAddTask(root);
@@ -238,6 +247,47 @@ export class CalendarPopup {
 			this.month.add(1, 'month');
 			this.render();
 		};
+	}
+	drawFilter(root: HTMLElement) {
+		const tasks = this.plugin.settings.tasks;
+		if (tasks.length < 2) return; // nothing to filter with 0 or 1 tasks
+
+		const visible = this.plugin.visibleTasks();
+		const label =
+			visible.length === tasks.length
+				? 'All tasks'
+				: visible.length === 1
+					? (visible[0]?.name ?? '')
+					: `${visible.length} of ${tasks.length} tasks`;
+
+		const wrap = root.createDiv({ cls: 'tt-filter' });
+		const btn = wrap.createEl('button', { cls: 'tt-filter-btn' });
+		btn.createSpan({ text: label });
+		const chev = btn.createSpan({ cls: 'tt-filter-chev' });
+		setIcon(chev, this.filterOpen ? 'chevron-up' : 'chevron-down');
+		btn.onclick = () => {
+			this.filterOpen = !this.filterOpen;
+			this.render();
+		};
+
+		if (!this.filterOpen) return;
+
+		const list = wrap.createDiv({ cls: 'tt-filter-list' });
+		for (const task of tasks) {
+			const isOn = visible.some((t) => t.id === task.id);
+			const row = list.createEl('label', { cls: 'tt-filter-item' });
+			const box = row.createEl('input', { type: 'checkbox' });
+			box.checked = isOn;
+			box.disabled = isOn && visible.length === 1; // can't uncheck the last one
+			const dot = row.createSpan({ cls: 'tt-dot' });
+			dot.style.backgroundColor = task.color;
+			row.createSpan({ text: task.name });
+
+			box.onchange = async () => {
+				await this.plugin.toggleTaskFilter(task.id);
+				this.render();
+			};
+		}
 	}
 
 	openMonths() {
@@ -370,7 +420,7 @@ export class CalendarPopup {
 
 			// One small colored dot per task done that day (drafts included)
 			const dots = cell.createDiv({ cls: 'tt-dots' });
-			for (const task of this.plugin.settings.tasks) {
+			for (const task of this.plugin.visibleTasks()) {
 				if (this.getCount(date, task.id) > 0) {
 					const dot = dots.createSpan({ cls: 'tt-dot' });
 					dot.style.backgroundColor = task.color;
@@ -391,8 +441,7 @@ export class CalendarPopup {
 			text: moment(this.selected).format('dddd, D MMMM'),
 		});
 
-		const tasks = this.plugin.settings.tasks;
-		if (tasks.length === 0) {
+		if (this.plugin.settings.tasks.length === 0) {
 			panel.createDiv({
 				cls: 'tt-hint',
 				text: 'No tasks yet. Add your first one below.',
@@ -400,7 +449,8 @@ export class CalendarPopup {
 			return;
 		}
 
-		for (const task of tasks) {
+		// Only the tasks ticked in the filter get a row
+		for (const task of this.plugin.visibleTasks()) {
 			const row = panel.createDiv({ cls: 'tt-row' });
 			const dot = row.createSpan({ cls: 'tt-dot' });
 			dot.style.backgroundColor = task.color;

@@ -13,11 +13,13 @@ export interface LogEntry {
 export interface TrackerSettings {
 	tasks: Task[];
 	weekStartsOn: number; // 0 = Sunday, 1 = Monday
+	hiddenTaskIds: string[]; // tasks deselected in the filter; empty = all shown
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
 	tasks: [],
 	weekStartsOn: 1,
+	hiddenTaskIds: [],
 };
 
 export const COLORS = [

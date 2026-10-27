@@ -320,3 +320,47 @@
 	justify-content: flex-end;
 	gap: 8px;
 }
+
+.tt-name {
+	font-size: 0.75em;
+}
+
+.tt-filter {
+	margin-bottom: 8px;
+}
+
+.tt-filter-btn {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	font-size: 0.85em;
+}
+
+.tt-filter-chev svg {
+	width: 14px;
+	height: 14px;
+}
+
+.tt-filter-list {
+	margin-top: 4px;
+	padding: 4px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 6px;
+	max-height: 160px;
+	overflow-y: auto;
+}
+
+.tt-filter-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px;
+	font-size: 0.85em;
+	cursor: pointer;
+	border-radius: 4px;
+}
+
+.tt-filter-item:hover {
+	background: var(--background-modifier-hover);
+}
