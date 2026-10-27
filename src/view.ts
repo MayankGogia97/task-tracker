@@ -273,6 +273,16 @@ export class CalendarPopup {
 		if (!this.filterOpen) return;
 
 		const list = wrap.createDiv({ cls: 'tt-filter-list' });
+		if (visible.length < tasks.length) {
+			const all = list.createEl('button', {
+				text: 'Select all',
+				cls: 'tt-link tt-select-all',
+			});
+			all.onclick = async () => {
+				await this.plugin.selectAllTasks();
+				this.render();
+			};
+		}
 		for (const task of tasks) {
 			const isOn = visible.some((t) => t.id === task.id);
 			const row = list.createEl('label', { cls: 'tt-filter-item' });

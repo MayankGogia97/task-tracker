@@ -82,6 +82,11 @@ export default class TaskTrackerPlugin extends Plugin {
 		await this.saveSettings();
 	}
 
+	async selectAllTasks() {
+		this.settings.hiddenTaskIds = [];
+		await this.saveSettings();
+	}
+
 	async deleteTask(id: string) {
 		this.settings.tasks = this.settings.tasks.filter((t) => t.id !== id);
 		this.settings.hiddenTaskIds = this.settings.hiddenTaskIds.filter(
