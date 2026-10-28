@@ -2,6 +2,7 @@ export interface Task {
 	id: string;
 	name: string;
 	color: string;
+	createdAt?: string; // "2026-10-26", moves earlier if older days are logged
 }
 
 export interface LogEntry {
@@ -14,12 +15,14 @@ export interface TrackerSettings {
 	tasks: Task[];
 	weekStartsOn: number; // 0 = Sunday, 1 = Monday
 	hiddenTaskIds: string[]; // tasks deselected in the filter; empty = all shown
+	statsView: 'grid' | 'table';
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
 	tasks: [],
 	weekStartsOn: 1,
 	hiddenTaskIds: [],
+	statsView: 'grid',
 };
 
 export const COLORS = [

@@ -3,19 +3,25 @@ import { LogEntry } from './types';
 
 const OLD_FOLDER = 'TaskTracker';
 const NEW_FOLDER_NAME = 'task-tracker-data';
+const MONTH_FILE = /^(\d{4}-\d{2})\.json$/;
 
 export class LogStore {
 	app: App;
 	folder: string;
+	private cache = new Map<string, LogEntry[]>(); // month -> entries
 
 	constructor(app: App) {
 		this.app = app;
-		// configDir is ".obsidian" unless you've renamed it
 		this.folder = `${app.vault.configDir}/${NEW_FOLDER_NAME}`;
 	}
 
 	private path(month: string): string {
 		return `${this.folder}/${month}.json`; // month looks like "2026-10"
+	}
+
+	// Call when the popup or stats page opens, so Drive-synced changes show up
+	clearCache(): void {
+		this.cache.clear();
 	}
 
 	private async ensureFolder(): Promise<void> {
@@ -42,7 +48,6 @@ export class LogStore {
 			}
 			const target = `${this.folder}/${name}`;
 
-			// Never overwrite data that already exists in the new location
 			if (await adapter.exists(target)) {
 				leftBehind++;
 				continue;
@@ -51,7 +56,6 @@ export class LogStore {
 			const text = await adapter.read(file);
 			await adapter.write(target, text);
 
-			// Only delete the original after confirming the copy is identical
 			if ((await adapter.read(target)) === text) {
 				await adapter.remove(file);
 			} else {
@@ -59,20 +63,57 @@ export class LogStore {
 			}
 		}
 
-		// Remove the old folder only if it's now empty
 		if (leftBehind === 0) {
 			await adapter.rmdir(OLD_FOLDER, false);
 		}
 	}
 
+	// ---------- reading ----------
+
 	async load(month: string): Promise<LogEntry[]> {
+		const hit = this.cache.get(month);
+		if (hit) return hit.map((e) => ({ ...e }));
+
 		const adapter = this.app.vault.adapter;
 		const p = this.path(month);
-		if (!(await adapter.exists(p))) return [];
-		const data = JSON.parse(await adapter.read(p));
-		// Old files are a plain array; newer ones are { version, entries }
-		return Array.isArray(data) ? data : data.entries;
+		let entries: LogEntry[] = [];
+		if (await adapter.exists(p)) {
+			const data = JSON.parse(await adapter.read(p));
+			// Old files are a plain array; newer ones are { version, entries }
+			entries = Array.isArray(data) ? data : (data.entries ?? []);
+		}
+		this.cache.set(month, entries);
+		return entries.map((e) => ({ ...e }));
 	}
+
+	// All months that have a data file, oldest first: ["2026-09", "2026-10"]
+	async listMonths(): Promise<string[]> {
+		const adapter = this.app.vault.adapter;
+		if (!(await adapter.exists(this.folder))) return [];
+		const listing = await adapter.list(this.folder);
+
+		const months: string[] = [];
+		for (const f of listing.files) {
+			const m = MONTH_FILE.exec(f.split('/').pop() ?? '');
+			if (m && m[1]) months.push(m[1]);
+		}
+		return months.sort();
+	}
+
+	// Entries from every month between from and to (inclusive), e.g. "2026-01" to "2026-10"
+	async loadRange(from: string, to: string): Promise<LogEntry[]> {
+		const months = (await this.listMonths()).filter(
+			(m) => m >= from && m <= to,
+		);
+		const lists = await Promise.all(months.map((m) => this.load(m)));
+		return lists.flat();
+	}
+
+	async loadAll(): Promise<LogEntry[]> {
+		return this.loadRange('0000-00', '9999-99');
+	}
+
+	// ---------- writing ----------
 
 	private async save(month: string, entries: LogEntry[]): Promise<void> {
 		await this.ensureFolder();
@@ -80,6 +121,10 @@ export class LogStore {
 		await this.app.vault.adapter.write(
 			this.path(month),
 			JSON.stringify(file, null, 2),
+		);
+		this.cache.set(
+			month,
+			entries.map((e) => ({ ...e })),
 		);
 	}
 

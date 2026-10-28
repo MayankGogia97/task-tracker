@@ -1,6 +1,7 @@
 import { App, Modal, Platform, moment, setIcon } from 'obsidian';
 import type TaskTrackerPlugin from './main';
 import { COLORS } from './types';
+import { drawTaskFilter } from './filter';
 
 interface Change {
 	taskId: string;
@@ -18,7 +19,7 @@ export class CalendarPopup {
 
 	focusNewTask = false;
 	editingTaskId: string | null = null;
-	filterOpen = false;
+	filterState = { open: false };
 	mode: 'days' | 'months' | 'years' = 'days';
 	pickerYear = 0;
 	decadeStart = 0;
@@ -42,6 +43,7 @@ export class CalendarPopup {
 	}
 
 	async open() {
+		this.plugin.store.clearCache();
 		document.addEventListener('pointerdown', this.onOutside, true);
 		document.addEventListener('keydown', this.onKey, true);
 		await this.render();
@@ -55,7 +57,7 @@ export class CalendarPopup {
 		document.removeEventListener('keydown', this.onKey, true);
 		this.el.remove();
 		if (save && this.pending.size > 0) {
-			await this.plugin.store.setMany([...this.pending.values()]);
+			await this.plugin.saveCounts([...this.pending.values()]);
 		}
 		this.onClosed();
 	}
@@ -85,9 +87,8 @@ export class CalendarPopup {
 			this.render();
 			return;
 		}
-
-		if (this.filterOpen) {
-			this.filterOpen = false;
+		if (this.filterState.open) {
+			this.filterState.open = false;
 			this.render();
 			return;
 		}
@@ -224,80 +225,48 @@ export class CalendarPopup {
 	drawHeader(root: HTMLElement) {
 		const header = root.createDiv({ cls: 'tt-header' });
 
-		const year = header.createDiv({
+		// Row 1: year centered, stats button pinned to the right
+		const top = header.createDiv({ cls: 'tt-year-row' });
+		const year = top.createDiv({
 			cls: 'tt-year tt-clickable',
 			text: this.month.format('YYYY'),
 		});
 		year.onclick = () => this.openYears();
 
+		const statsBtn = top.createEl('button', { cls: 'tt-nav tt-stats-btn' });
+		setIcon(statsBtn, 'bar-chart-3');
+		statsBtn.ariaLabel = 'Open stats';
+		statsBtn.onclick = () => {
+			void this.plugin.openStats(); // saves your drafts, closes this popup, opens the page
+		};
+
+		// Row 2: month with arrows
 		const row = header.createDiv({ cls: 'tt-month-row' });
-		const prev = row.createEl('button', { text: '‹', cls: 'tt-nav' });
+		const prev = row.createEl('button', { cls: 'tt-nav' });
+		setIcon(prev, 'chevron-left');
+		prev.ariaLabel = 'Previous month';
 		const month = row.createDiv({
 			cls: 'tt-month tt-clickable',
 			text: this.month.format('MMMM'),
 		});
-		const next = row.createEl('button', { text: '›', cls: 'tt-nav' });
+		const next = row.createEl('button', { cls: 'tt-nav' });
+		setIcon(next, 'chevron-right');
+		next.ariaLabel = 'Next month';
 
 		month.onclick = () => this.openMonths();
 		prev.onclick = () => {
 			this.month.subtract(1, 'month');
-			this.render();
+			void this.render();
 		};
 		next.onclick = () => {
 			this.month.add(1, 'month');
-			this.render();
+			void this.render();
 		};
 	}
 	drawFilter(root: HTMLElement) {
-		const tasks = this.plugin.settings.tasks;
-		if (tasks.length < 2) return; // nothing to filter with 0 or 1 tasks
-
-		const visible = this.plugin.visibleTasks();
-		const label =
-			visible.length === tasks.length
-				? 'All tasks'
-				: visible.length === 1
-					? (visible[0]?.name ?? '')
-					: `${visible.length} of ${tasks.length} tasks`;
-
-		const wrap = root.createDiv({ cls: 'tt-filter' });
-		const btn = wrap.createEl('button', { cls: 'tt-filter-btn' });
-		btn.createSpan({ text: label });
-		const chev = btn.createSpan({ cls: 'tt-filter-chev' });
-		setIcon(chev, this.filterOpen ? 'chevron-up' : 'chevron-down');
-		btn.onclick = () => {
-			this.filterOpen = !this.filterOpen;
-			this.render();
-		};
-
-		if (!this.filterOpen) return;
-
-		const list = wrap.createDiv({ cls: 'tt-filter-list' });
-		if (visible.length < tasks.length) {
-			const all = list.createEl('button', {
-				text: 'Select all',
-				cls: 'tt-link tt-select-all',
-			});
-			all.onclick = async () => {
-				await this.plugin.selectAllTasks();
-				this.render();
-			};
-		}
-		for (const task of tasks) {
-			const isOn = visible.some((t) => t.id === task.id);
-			const row = list.createEl('label', { cls: 'tt-filter-item' });
-			const box = row.createEl('input', { type: 'checkbox' });
-			box.checked = isOn;
-			box.disabled = isOn && visible.length === 1; // can't uncheck the last one
-			const dot = row.createSpan({ cls: 'tt-dot' });
-			dot.style.backgroundColor = task.color;
-			row.createSpan({ text: task.name });
-
-			box.onchange = async () => {
-				await this.plugin.toggleTaskFilter(task.id);
-				this.render();
-			};
-		}
+		drawTaskFilter(this.plugin, root, this.filterState, () =>
+			this.render(),
+		);
 	}
 
 	openMonths() {

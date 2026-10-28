@@ -1,8 +1,10 @@
-import { Plugin } from 'obsidian';
+import { Plugin, moment } from 'obsidian';
+import { dailyCounts, firstDate, lifetimeStats } from './stats';
 import { COLORS, DEFAULT_SETTINGS, Task, TrackerSettings } from './types';
 import { LogStore } from './storage';
 import { CalendarPopup } from './view';
 import { TrackerSettingTab } from './settings';
+import { StatsView, VIEW_TYPE_STATS } from './stats-view';
 
 export default class TaskTrackerPlugin extends Plugin {
 	settings!: TrackerSettings;
@@ -13,6 +15,7 @@ export default class TaskTrackerPlugin extends Plugin {
 	async onload() {
 		await this.loadSettings();
 		this.store = new LogStore(this.app);
+		await this.syncCreatedAt();
 
 		this.ribbonEl = this.addRibbonIcon(
 			'calendar-check',
@@ -26,6 +29,39 @@ export default class TaskTrackerPlugin extends Plugin {
 			id: 'open-task-tracker',
 			name: 'Open Task Tracker',
 			callback: () => this.togglePopup(),
+		});
+
+		this.addCommand({
+			id: 'debug-stats',
+			name: 'Debug: log stats to console',
+			callback: async () => {
+				this.store.clearCache();
+				const entries = await this.store.loadAll();
+				const today = moment().format('YYYY-MM-DD');
+				for (const task of this.settings.tasks) {
+					const counts = dailyCounts(entries, task.id);
+					console.log(
+						task.name,
+						task.createdAt,
+						lifetimeStats(
+							counts,
+							task.createdAt,
+							today,
+							this.settings.weekStartsOn,
+						),
+					);
+				}
+			},
+		});
+
+		this.registerView(VIEW_TYPE_STATS, (leaf) => new StatsView(leaf, this));
+
+		this.addCommand({
+			id: 'open-stats',
+			name: 'Open stats',
+			callback: () => {
+				void this.openStats();
+			},
 		});
 
 		this.addSettingTab(new TrackerSettingTab(this.app, this));
@@ -46,6 +82,20 @@ export default class TaskTrackerPlugin extends Plugin {
 		this.popup.open();
 	}
 
+	async openStats() {
+		// Save any unsaved counts first, so the stats match what you saw on the calendar
+		if (this.popup) await this.popup.close(true);
+
+		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_STATS)[0];
+		if (existing) {
+			await this.app.workspace.revealLeaf(existing);
+			return;
+		}
+		const leaf = this.app.workspace.getLeaf('tab');
+		await leaf.setViewState({ type: VIEW_TYPE_STATS, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
 	async addTask(name: string) {
 		const color =
 			COLORS[this.settings.tasks.length % COLORS.length] ?? '#4f8ef7';
@@ -53,6 +103,7 @@ export default class TaskTrackerPlugin extends Plugin {
 			id: Date.now().toString(36),
 			name,
 			color,
+			createdAt: moment().format('YYYY-MM-DD'),
 		});
 		await this.saveSettings();
 	}
@@ -94,6 +145,45 @@ export default class TaskTrackerPlugin extends Plugin {
 		);
 		if (this.visibleTasks().length === 0) this.settings.hiddenTaskIds = [];
 		await this.saveSettings();
+	}
+
+	// Saves count drafts, and moves createdAt earlier if an older day was logged
+	async saveCounts(
+		changes: { taskId: string; date: string; count: number }[],
+	) {
+		if (changes.length === 0) return;
+		await this.store.setMany(changes);
+
+		let changed = false;
+		for (const c of changes) {
+			if (c.count <= 0) continue;
+			const task = this.settings.tasks.find((t) => t.id === c.taskId);
+			if (!task) continue;
+			if (!task.createdAt || c.date < task.createdAt) {
+				task.createdAt = c.date;
+				changed = true;
+			}
+		}
+		if (changed) await this.saveSettings();
+	}
+
+	// Fills in createdAt for older tasks, and pulls it earlier if the logs go further back
+	async syncCreatedAt() {
+		const entries = await this.store.loadAll();
+		const today = moment().format('YYYY-MM-DD');
+		let changed = false;
+
+		for (const task of this.settings.tasks) {
+			const first = firstDate(dailyCounts(entries, task.id));
+			if (!task.createdAt) {
+				task.createdAt = first ?? today;
+				changed = true;
+			} else if (first && first < task.createdAt) {
+				task.createdAt = first;
+				changed = true;
+			}
+		}
+		if (changed) await this.saveSettings();
 	}
 
 	async loadSettings() {

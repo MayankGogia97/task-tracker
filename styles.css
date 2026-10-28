@@ -398,3 +398,351 @@
 	color: var(--text-faint);
 	text-align: center;
 }
+
+/* stats page */
+.tt-stats-page {
+	padding: 16px;
+	max-width: 1100px;
+	margin: 0 auto;
+}
+
+.tt-stats-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin-bottom: 12px;
+}
+
+.tt-stats-tabs {
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+}
+
+/* period tabs (the extra .tt-stats-tabs beats Obsidian's default button styles) */
+.tt-stats-tabs .tt-pill {
+	height: auto;
+	padding: 3px 14px;
+	font-size: 0.85em;
+	border-radius: 999px;
+	background: transparent;
+	box-shadow: none;
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+}
+
+.tt-stats-tabs .tt-pill:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-stats-tabs .tt-pill.tt-pill-on,
+.tt-stats-tabs .tt-pill.tt-pill-on:hover {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: transparent;
+}
+
+.tt-stats-filter {
+	max-width: 260px;
+	margin-bottom: 12px;
+}
+
+.tt-stats-nav {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.tt-stats-mid {
+	text-align: center;
+	min-width: 180px;
+}
+
+.tt-stats-period {
+	font-weight: 600;
+}
+
+.tt-stats-note {
+	margin-bottom: 12px;
+}
+
+.tt-nav-off {
+	opacity: 0.25;
+	pointer-events: none;
+}
+
+/* fade between grid and table */
+.tt-fade {
+	transition: opacity 0.15s ease;
+}
+
+.tt-fading {
+	opacity: 0;
+}
+
+/* cards */
+.tt-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	gap: 12px;
+}
+
+.tt-card {
+	padding: 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	background: var(--background-primary);
+}
+
+.tt-card-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.tt-card-name {
+	font-weight: 600;
+}
+
+.tt-card-sub {
+	font-size: 0.75em;
+	color: var(--text-muted);
+}
+
+.tt-tiles {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.tt-tile {
+	min-width: 0;
+	padding: 6px 10px;
+	border-radius: 8px;
+	background: var(--background-secondary);
+}
+
+.tt-tile-wide {
+	grid-column: span 2;
+}
+
+.tt-tile-k {
+	font-size: 0.7em;
+	color: var(--text-muted);
+}
+
+.tt-tile-v {
+	font-size: 1.3em;
+	font-weight: 600;
+	line-height: 1.2;
+}
+
+.tt-tile-d {
+	font-size: 0.7em;
+	color: var(--text-faint);
+}
+
+.tt-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-top: 4px;
+}
+
+.tt-chip {
+	font-size: 0.7em;
+	padding: 0 6px;
+	border-radius: 6px;
+	background: var(--background-modifier-hover);
+}
+
+.tt-chip-more {
+	color: var(--text-muted);
+}
+
+/* table */
+.tt-scroll {
+	overflow-x: auto;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+}
+
+.tt-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.85em;
+}
+
+.tt-table th {
+	text-align: right;
+	font-weight: 500;
+	color: var(--text-muted);
+	padding: 8px;
+	white-space: nowrap;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tt-table td {
+	text-align: right;
+	vertical-align: top;
+	padding: 8px;
+	white-space: nowrap;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tt-table tr:last-child td {
+	border-bottom: none;
+}
+
+.tt-table th:first-child,
+.tt-table td:first-child {
+	text-align: left;
+	position: sticky;
+	left: 0;
+	background: var(--background-primary);
+}
+
+.tt-table .tt-chips {
+	justify-content: flex-end;
+}
+
+.tt-dot-gap {
+	margin-right: 6px;
+}
+
+/* popup header: year row, stats button on the right, with a gap above the arrows */
+.tt-year-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 28px;
+	margin-bottom: 10px;
+}
+
+.tt-year-row .tt-stats-btn {
+	position: absolute;
+	right: 0;
+	top: 0;
+}
+
+/* arrows and stats button share one size */
+.tt-header .tt-nav,
+.tt-header .tt-stats-btn {
+	width: 28px;
+	height: 28px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+.tt-header .tt-nav svg,
+.tt-header .tt-stats-btn svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* grid / table toggle */
+.tt-toggle {
+	--w: 36px;
+	--h: 32px;
+	--gap: 6px;
+	position: relative;
+	display: inline-flex;
+	gap: var(--gap);
+	padding: 3px;
+	border-radius: 12px;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+}
+
+.tt-toggle-thumb {
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: var(--w);
+	height: var(--h);
+	border-radius: 9px;
+	background: var(--interactive-accent);
+	transition: transform 0.22s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+.tt-toggle[data-v='table'] .tt-toggle-thumb {
+	transform: translateX(calc(var(--w) + var(--gap)));
+}
+
+/* the extra .tt-toggle in front beats Obsidian's default button styles */
+.tt-toggle .tt-toggle-btn,
+.tt-toggle .tt-toggle-btn:hover,
+.tt-toggle .tt-toggle-btn:active,
+.tt-toggle .tt-toggle-btn:focus {
+	position: relative;
+	z-index: 1;
+	width: var(--w);
+	height: var(--h);
+	margin: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--text-muted);
+	transition: color 0.2s;
+}
+
+.tt-toggle .tt-toggle-btn:hover {
+	color: var(--text-normal);
+}
+
+.tt-toggle .tt-toggle-btn.on,
+.tt-toggle .tt-toggle-btn.on:hover {
+	color: var(--text-on-accent);
+}
+
+.tt-toggle .tt-toggle-btn:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+
+.tt-toggle-btn svg {
+	width: 18px;
+	height: 18px;
+	transition: transform 0.22s;
+}
+
+.tt-toggle-btn.on svg {
+	transform: scale(1.1);
+}
+
+/* bigger touch targets on phones */
+.is-mobile .tt-toggle {
+	--w: 44px;
+	--h: 40px;
+}
+
+.tt-stats-nav .tt-nav {
+	width: 28px;
+	height: 28px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+.tt-stats-nav .tt-nav svg {
+	width: 16px;
+	height: 16px;
+}
