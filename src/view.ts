@@ -404,6 +404,17 @@ export class CalendarPopup {
 	drawGrid(root: HTMLElement) {
 		const grid = root.createDiv({ cls: 'tt-grid' });
 		const start = this.plugin.settings.weekStartsOn;
+		const visible = this.plugin.visibleTasks();
+
+		// Exactly one task selected -> bubble heatmap instead of dots
+		const heatTask = visible.length === 1 ? visible[0] : undefined;
+		let max = 0;
+		if (heatTask) {
+			for (let d = 1; d <= this.month.daysInMonth(); d++) {
+				const date = this.month.clone().date(d).format('YYYY-MM-DD');
+				max = Math.max(max, this.getCount(date, heatTask.id)); // includes drafts
+			}
+		}
 
 		for (let i = 0; i < 7; i++) {
 			grid.createDiv({
@@ -426,14 +437,26 @@ export class CalendarPopup {
 			if (date === today) cell.addClass('tt-today');
 			if (date === this.selected) cell.addClass('tt-selected');
 
-			cell.createDiv({ cls: 'tt-daynum', text: String(d) });
+			if (heatTask) {
+				const n = this.getCount(date, heatTask.id);
+				if (n > 0 && max > 0) {
+					// Area is proportional to the count, so diameter scales with the square root
+					const size = Math.max(35, 130 * Math.sqrt(n / max)); // % of the cell width
+					const bubble = cell.createDiv({ cls: 'tt-bubble' });
+					bubble.style.width = `${size}%`;
+					bubble.style.backgroundColor = heatTask.color;
+				}
+				cell.createDiv({ cls: 'tt-daynum', text: String(d) });
+			} else {
+				cell.createDiv({ cls: 'tt-daynum', text: String(d) });
 
-			// One small colored dot per task done that day (drafts included)
-			const dots = cell.createDiv({ cls: 'tt-dots' });
-			for (const task of this.plugin.visibleTasks()) {
-				if (this.getCount(date, task.id) > 0) {
-					const dot = dots.createSpan({ cls: 'tt-dot' });
-					dot.style.backgroundColor = task.color;
+				// One small colored dot per selected task done that day (drafts included)
+				const dots = cell.createDiv({ cls: 'tt-dots' });
+				for (const task of visible) {
+					if (this.getCount(date, task.id) > 0) {
+						const dot = dots.createSpan({ cls: 'tt-dot' });
+						dot.style.backgroundColor = task.color;
+					}
 				}
 			}
 
@@ -441,6 +464,13 @@ export class CalendarPopup {
 				this.selected = date;
 				this.render();
 			};
+		}
+
+		if (heatTask && max > 0) {
+			root.createDiv({
+				cls: 'tt-legend',
+				text: `Bubble size = times done · largest this month: ${max}`,
+			});
 		}
 	}
 
