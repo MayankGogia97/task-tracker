@@ -746,3 +746,94 @@
 	width: 16px;
 	height: 16px;
 }
+
+/* undo / discard links */
+.tt-unsaved-actions {
+	display: flex;
+	gap: 12px;
+	flex-shrink: 0;
+}
+
+/* streak tiles with a hover / long-press hint */
+.tt-has-hint {
+	cursor: help;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+/* stats page: refresh button next to the grid/table toggle */
+.tt-stats-right {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.tt-stats-right .tt-refresh,
+.tt-stats-right .tt-refresh:hover {
+	width: 34px;
+	height: 34px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.tt-stats-right .tt-refresh:hover {
+	color: var(--text-normal);
+}
+
+.tt-refresh svg {
+	width: 18px;
+	height: 18px;
+}
+
+.tt-spinning svg {
+	animation: tt-spin 0.6s ease;
+}
+
+@keyframes tt-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.is-mobile .tt-stats-right .tt-refresh,
+.is-mobile .tt-stats-right .tt-refresh:hover {
+	width: 40px;
+	height: 40px;
+}
+
+/* themed tooltip for streak hints */
+.tt-tooltip {
+	position: fixed;
+	z-index: var(--layer-tooltip);
+	max-width: 260px;
+	padding: 8px 10px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	pointer-events: none;
+}
+
+.tt-tooltip-head {
+	margin-top: 6px;
+	font-weight: 600;
+}
+
+.tt-tooltip-head:first-child {
+	margin-top: 0;
+}
+
+.tt-tooltip-line {
+	color: var(--text-muted);
+}

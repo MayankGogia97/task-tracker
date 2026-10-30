@@ -3,6 +3,17 @@ import type TaskTrackerPlugin from './main';
 import { COLORS } from './types';
 import { drawTaskFilter } from './filter';
 
+interface UndoStep {
+	taskId: string;
+	date: string;
+	before: number; // count before this step
+	after: number; // count after it
+}
+
+const MAX_UNDO = 5;
+const SCROLL_PAUSE_MS = 1000;
+const clampCount = (n: number) => Math.min(9999, Math.max(0, Math.floor(n)));
+
 interface Change {
 	taskId: string;
 	date: string;
@@ -28,6 +39,9 @@ export class CalendarPopup {
 	pending = new Map<string, Change>(); // unsaved drafts
 	closed = false;
 	lastWheel = 0;
+	undoStack: UndoStep[] = [];
+	openStep: UndoStep | null = null; // the scroll step that's still collecting ticks
+	openTimer: number | null = null;
 
 	constructor(
 		plugin: TaskTrackerPlugin,
@@ -53,6 +67,7 @@ export class CalendarPopup {
 	async close(save = false) {
 		if (this.closed) return;
 		this.closed = true;
+		if (this.openTimer !== null) window.clearTimeout(this.openTimer);
 		document.removeEventListener('pointerdown', this.onOutside, true);
 		document.removeEventListener('keydown', this.onKey, true);
 		this.el.remove();
@@ -77,6 +92,20 @@ export class CalendarPopup {
 	};
 
 	onKey = (e: KeyboardEvent) => {
+		if (
+			(e.ctrlKey || e.metaKey) &&
+			!e.shiftKey &&
+			e.key.toLowerCase() === 'z'
+		) {
+			const tag = (e.target as HTMLElement | null)?.tagName;
+			const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+			if (typing || document.querySelector('.modal-container')) return;
+			if (this.undoStack.length === 0) return;
+			e.preventDefault();
+			e.stopPropagation();
+			this.undo();
+			return;
+		}
 		if (e.key !== 'Escape') return;
 		if (document.querySelector('.modal-container')) return; // let the dialog handle it
 		const target = e.target as HTMLElement | null;
@@ -130,13 +159,83 @@ export class CalendarPopup {
 		else this.pending.set(key, { taskId, date, count: n });
 	}
 
-	adjust(taskId: string, delta: number) {
-		this.setCount(
-			this.selected,
-			taskId,
-			this.getCount(this.selected, taskId) + delta,
-		);
-		this.render();
+	adjust(taskId: string, delta: number, fromScroll = false) {
+		const date = this.selected;
+		const before = this.getCount(date, taskId);
+		const after = clampCount(before + delta);
+		if (after === before) return; // already at 0 or the cap
+
+		if (fromScroll) {
+			const open = this.openStep;
+			if (open && open.taskId === taskId && open.date === date) {
+				open.after = after; // same burst: extend the step
+			} else {
+				this.closeOpenStep();
+				this.openStep = { taskId, date, before, after };
+				this.pushStep(this.openStep);
+			}
+			// every tick restarts the pause timer
+			if (this.openTimer !== null) window.clearTimeout(this.openTimer);
+			this.openTimer = window.setTimeout(() => {
+				this.openTimer = null;
+				if (this.closeOpenStep()) void this.render(); // a net-zero step was dropped
+			}, SCROLL_PAUSE_MS);
+		} else {
+			this.closeOpenStep();
+			this.pushStep({ taskId, date, before, after });
+		}
+
+		this.setCount(date, taskId, after);
+		void this.render();
+	}
+
+	// A typed number is always its own step
+	setTyped(taskId: string, value: number) {
+		this.closeOpenStep();
+		const date = this.selected;
+		const before = this.getCount(date, taskId);
+		const after = clampCount(value);
+		if (after === before) return;
+		this.pushStep({ taskId, date, before, after });
+		this.setCount(date, taskId, after);
+	}
+
+	pushStep(step: UndoStep) {
+		this.undoStack.push(step);
+		if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
+	}
+
+	// Ends the open scroll step. Returns true if it was dropped for netting out to zero.
+	closeOpenStep(): boolean {
+		if (this.openTimer !== null) {
+			window.clearTimeout(this.openTimer);
+			this.openTimer = null;
+		}
+		const step = this.openStep;
+		this.openStep = null;
+		if (step && step.before === step.after) {
+			const i = this.undoStack.indexOf(step);
+			if (i >= 0) this.undoStack.splice(i, 1);
+			return true;
+		}
+		return false;
+	}
+
+	undo() {
+		this.closeOpenStep();
+		const step = this.undoStack.pop();
+		if (!step) return;
+		this.setCount(step.date, step.taskId, step.before);
+		// show the day that was changed
+		this.selected = step.date;
+		this.month = moment(step.date).startOf('month');
+		this.mode = 'days';
+		void this.render();
+	}
+
+	clearUndo() {
+		this.closeOpenStep();
+		this.undoStack = [];
 	}
 
 	// Turn the count number into a text box
@@ -153,7 +252,7 @@ export class CalendarPopup {
 			if (done) return;
 			done = true;
 			const n = parseInt(input.value, 10);
-			if (!Number.isNaN(n)) this.setCount(this.selected, taskId, n);
+			if (!Number.isNaN(n)) this.setTyped(taskId, n);
 			this.render();
 		};
 
@@ -582,7 +681,7 @@ export class CalendarPopup {
 					const now = Date.now();
 					if (now - this.lastWheel < 60) return;
 					this.lastWheel = now;
-					this.adjust(task.id, e.deltaY < 0 ? 1 : -1);
+					this.adjust(task.id, e.deltaY < 0 ? 1 : -1, true);
 				},
 				{ passive: false },
 			);
@@ -618,19 +717,38 @@ export class CalendarPopup {
 	}
 
 	drawUnsaved(root: HTMLElement) {
-		if (this.pending.size === 0) return;
+		if (this.pending.size === 0 && this.undoStack.length === 0) return;
+
 		const hint = root.createDiv({ cls: 'tt-unsaved' });
 		hint.createSpan({
-			text: 'Unsaved · click outside to save, Esc to discard',
+			text:
+				this.pending.size > 0
+					? 'Unsaved · click outside to save, Esc to discard'
+					: 'No unsaved changes',
 		});
-		const discard = hint.createEl('button', {
-			text: 'Discard',
-			cls: 'tt-link',
-		});
-		discard.onclick = () => {
-			this.pending.clear();
-			this.render();
-		};
+
+		const actions = hint.createDiv({ cls: 'tt-unsaved-actions' });
+
+		if (this.undoStack.length > 0) {
+			const undo = actions.createEl('button', {
+				text: `Undo (${this.undoStack.length})`,
+				cls: 'tt-link',
+			});
+			undo.title = 'Undo the last change (Ctrl/Cmd+Z)';
+			undo.onclick = () => this.undo();
+		}
+
+		if (this.pending.size > 0) {
+			const discard = actions.createEl('button', {
+				text: 'Discard',
+				cls: 'tt-link',
+			});
+			discard.onclick = () => {
+				this.pending.clear();
+				this.clearUndo();
+				void this.render();
+			};
+		}
 	}
 }
 

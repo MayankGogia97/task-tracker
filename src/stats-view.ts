@@ -1,11 +1,13 @@
-import { ItemView, WorkspaceLeaf, moment, setIcon } from 'obsidian';
+import { ItemView, Notice, WorkspaceLeaf, moment, setIcon } from 'obsidian';
 import type TaskTrackerPlugin from './main';
 import { drawTaskFilter, FilterState } from './filter';
 import { Task } from './types';
 import {
+	DateRange,
 	Max,
 	Period,
 	PeriodStats,
+	Streak,
 	Streaks,
 	Unit,
 	dailyCounts,
@@ -25,6 +27,7 @@ interface Tile {
 	value: string;
 	sub?: string | undefined;
 	ties?: string[] | undefined; // every tied date, shown as chips
+	hint?: string[] | undefined; // lines shown on hover / long-press
 }
 
 interface Row {
@@ -98,6 +101,9 @@ export class StatsView extends ItemView {
 	rows: Row[] = [];
 	body!: HTMLElement;
 	renderId = 0;
+	spinNext = false; // set by the refresh button, so the icon spins once after redrawing
+	tip: HTMLElement | null = null;
+	tipTimer: number | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: TaskTrackerPlugin) {
 		super(leaf);
@@ -128,6 +134,10 @@ export class StatsView extends ItemView {
 			}),
 		);
 		await this.render();
+	}
+
+	async onClose() {
+		this.hideTip();
 	}
 
 	// ---------- building the numbers ----------
@@ -183,11 +193,13 @@ export class StatsView extends ItemView {
 				label: 'Daily streak',
 				value: String(st.daily.current),
 				sub: `longest ${st.daily.longest}`,
+				hint: this.streakHint('day', st.daily),
 			});
 			tiles.push({
 				label: 'Weekly streak',
 				value: String(st.weekly.current),
 				sub: `longest ${st.weekly.longest}`,
+				hint: this.streakHint('week', st.weekly),
 			});
 		}
 		return tiles;
@@ -235,10 +247,115 @@ export class StatsView extends ItemView {
 		return `${moment(p.start).format('D MMM')} – ${moment(p.end).format('D MMM YYYY')}`;
 	}
 
+	streakHint(unit: 'day' | 'week', s: Streak): string[] | undefined {
+		if (s.longest === 0) return undefined;
+		const today = moment().format('YYYY-MM-DD');
+
+		const word = (n: number) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+		const range = (r: DateRange) => {
+			const end = r.end >= today ? 'Today' : this.day(r.end);
+			return `${this.day(r.start)} – ${end}`;
+		};
+
+		const MAX_LINES = 10;
+		const lines = [`Longest: ${word(s.longest)}`];
+		for (const r of s.longestRanges.slice(0, MAX_LINES))
+			lines.push(range(r));
+		if (s.longestRanges.length > MAX_LINES) {
+			lines.push(`+${s.longestRanges.length - MAX_LINES} more`);
+		}
+
+		if (s.currentRange && s.current > 0) {
+			lines.push(`Current: ${word(s.current)}`);
+			lines.push(range(s.currentRange));
+		}
+		return lines;
+	}
+
+	// Hover (desktop) shows a themed tooltip; press-and-hold (touch) shows a notice
+	attachHint(el: HTMLElement, lines: string[]) {
+		el.addClass('tt-has-hint');
+		el.setAttribute('aria-description', lines.join('. ')); // read by screen readers, no popup
+
+		let pressTimer: number | null = null;
+		const cancelPress = () => {
+			if (pressTimer !== null) {
+				window.clearTimeout(pressTimer);
+				pressTimer = null;
+			}
+		};
+
+		// Desktop: short delay so the tooltip doesn't flash while the mouse passes over
+		el.addEventListener('pointerenter', (e: PointerEvent) => {
+			if (e.pointerType !== 'mouse') return;
+			this.hideTip();
+			this.tipTimer = window.setTimeout(
+				() => this.showTip(el, lines),
+				250,
+			);
+		});
+		el.addEventListener('pointerleave', () => {
+			cancelPress();
+			this.hideTip();
+		});
+
+		// Touch: 0.5 s press
+		el.addEventListener('pointerdown', (e: PointerEvent) => {
+			if (e.pointerType === 'mouse') {
+				this.hideTip();
+				return;
+			}
+			cancelPress();
+			pressTimer = window.setTimeout(() => {
+				pressTimer = null;
+				const frag = document.createDocumentFragment();
+				for (const l of lines) frag.appendChild(createDiv({ text: l }));
+				new Notice(frag, 8000);
+			}, 500);
+		});
+		el.addEventListener('pointerup', cancelPress);
+		el.addEventListener('pointercancel', cancelPress); // scrolling cancels the press
+		el.addEventListener('contextmenu', (e) => e.preventDefault()); // Android long-press menu
+	}
+
+	showTip(el: HTMLElement, lines: string[]) {
+		this.hideTip();
+		const tip = document.body.createDiv({ cls: 'tt-tooltip' });
+		for (const l of lines) {
+			tip.createDiv({
+				text: l,
+				cls: /^(Longest|Current):/.test(l)
+					? 'tt-tooltip-head'
+					: 'tt-tooltip-line',
+			});
+		}
+
+		// Under the tile, or above it if there's no room; kept inside the window
+		const r = el.getBoundingClientRect();
+		const w = tip.offsetWidth;
+		const h = tip.offsetHeight;
+		let top = r.bottom + 6;
+		if (top + h > window.innerHeight - 8) top = r.top - h - 6;
+		const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+		tip.style.left = `${left}px`;
+		tip.style.top = `${Math.max(8, top)}px`;
+		this.tip = tip;
+	}
+
+	hideTip() {
+		if (this.tipTimer !== null) {
+			window.clearTimeout(this.tipTimer);
+			this.tipTimer = null;
+		}
+		this.tip?.remove();
+		this.tip = null;
+	}
+
 	// ---------- drawing ----------
 
 	async render() {
 		const id = ++this.renderId;
+		this.hideTip();
 		const entries = await this.plugin.store.loadAll();
 		if (id !== this.renderId) return; // a newer render started while loading
 
@@ -300,7 +417,23 @@ export class StatsView extends ItemView {
 				void this.render();
 			};
 		}
-		this.drawToggle(top);
+		const right = top.createDiv({ cls: 'tt-stats-right' });
+
+		const refresh = right.createEl('button', { cls: 'tt-refresh' });
+		setIcon(refresh, 'refresh-cw');
+		refresh.ariaLabel = 'Refresh';
+		refresh.title = 'Refresh';
+		if (this.spinNext) {
+			refresh.addClass('tt-spinning');
+			this.spinNext = false;
+		}
+		refresh.onclick = () => {
+			this.spinNext = true;
+			this.plugin.store.clearCache(); // re-read the files from disk
+			void this.render();
+		};
+
+		this.drawToggle(right);
 
 		// Shared task filter
 		const filterWrap = root.createDiv({ cls: 'tt-stats-filter' });
@@ -393,6 +526,7 @@ export class StatsView extends ItemView {
 	}
 
 	drawBody() {
+		this.hideTip();
 		const body = this.body;
 		body.empty();
 		if (this.rows.length === 0) {
@@ -443,6 +577,7 @@ export class StatsView extends ItemView {
 				tile.createDiv({ cls: 'tt-tile-v', text: t.value });
 				if (t.sub) tile.createDiv({ cls: 'tt-tile-d', text: t.sub });
 				if (t.ties) this.drawChips(tile, t.ties, MAX_CHIPS);
+				if (t.hint) this.attachHint(tile, t.hint);
 			}
 		}
 	}
@@ -485,6 +620,7 @@ export class StatsView extends ItemView {
 					this.drawChips(td, t.ties, TABLE_CHIPS);
 					td.title = t.ties.join(', '); // full list on hover
 				}
+				if (t.hint) this.attachHint(td, t.hint);
 			}
 		}
 	}

@@ -31,9 +31,16 @@ export interface PeriodStats {
 	maxMonth: Max;
 }
 
+export interface DateRange {
+	start: string;
+	end: string;
+}
+
 export interface Streak {
 	current: number;
 	longest: number;
+	currentRange: DateRange | null; // null if the streak isn't running
+	longestRanges: DateRange[]; // every run that reached the longest length, oldest first
 }
 
 export interface Streaks {
@@ -250,28 +257,65 @@ export function periodStats(
 
 // ---------- streaks ----------
 
-// keys are day numbers (step 1) or week-start day numbers (step 7)
-function streakOf(keys: number[], step: number, nowKey: number): Streak {
+// keys are day numbers (step 1) or week-start day numbers (step 7);
+// span is how many days one key covers (1 for a day, 7 for a week)
+function streakOf(
+	keys: number[],
+	step: number,
+	nowKey: number,
+	span: number,
+): Streak {
 	const sorted = [...new Set(keys)]
 		.filter((k) => k <= nowKey)
 		.sort((a, b) => a - b);
-	if (sorted.length === 0) return { current: 0, longest: 0 };
-
-	let prev = sorted[0] as number;
-	let run = 1;
-	let longest = 1;
-	for (const k of sorted.slice(1)) {
-		run = k - prev === step ? run + 1 : 1;
-		longest = Math.max(longest, run);
-		prev = k;
+	if (sorted.length === 0) {
+		return {
+			current: 0,
+			longest: 0,
+			currentRange: null,
+			longestRanges: [],
+		};
 	}
 
-	// run is now the streak ending at the latest entry. It is still alive if
-	// that entry is today (or this week) or the one just before it.
-	const alive = prev >= nowKey - step;
-	return { current: alive ? run : 0, longest };
-}
+	// Split the keys into runs of consecutive periods
+	const runs: { from: number; to: number; len: number }[] = [];
+	let from = sorted[0] as number;
+	let prev = from;
+	let len = 1;
+	for (const k of sorted.slice(1)) {
+		if (k - prev === step) {
+			len++;
+		} else {
+			runs.push({ from, to: prev, len });
+			from = k;
+			len = 1;
+		}
+		prev = k;
+	}
+	runs.push({ from, to: prev, len });
 
+	const toRange = (r: { from: number; to: number }): DateRange => ({
+		start: dateStr(r.from),
+		end: dateStr(r.to + span - 1),
+	});
+
+	const longest = Math.max(...runs.map((r) => r.len));
+	const last = runs[runs.length - 1] as {
+		from: number;
+		to: number;
+		len: number;
+	};
+
+	// The latest run is still alive if it ends today (or this week) or the one just before
+	const alive = last.to >= nowKey - step;
+
+	return {
+		current: alive ? last.len : 0,
+		longest,
+		currentRange: alive ? toRange(last) : null,
+		longestRanges: runs.filter((r) => r.len === longest).map(toRange),
+	};
+}
 export function streaks(
 	counts: Map<string, number>,
 	today: string,
@@ -281,8 +325,8 @@ export function streaks(
 	const days = [...counts.keys()].map(dayNum);
 	const weeks = days.map((n) => weekStartNum(n, weekStartsOn));
 	return {
-		daily: streakOf(days, 1, todayN),
-		weekly: streakOf(weeks, 7, weekStartNum(todayN, weekStartsOn)),
+		daily: streakOf(days, 1, todayN, 1),
+		weekly: streakOf(weeks, 7, weekStartNum(todayN, weekStartsOn), 7),
 	};
 }
 
