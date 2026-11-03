@@ -12,12 +12,14 @@ export interface LogEntry {
 }
 
 export type PopupSize = 'compact' | 'comfortable';
+export type StatsMode = 'all' | 'week' | 'month' | 'year';
 
 export interface TrackerSettings {
 	tasks: Task[];
 	weekStartsOn: number; // 0 = Sunday, 1 = Monday
 	hiddenTaskIds: string[]; // tasks deselected in the filter; empty = all shown
 	statsView: 'grid' | 'table';
+	statsMode: StatsMode;
 	popupSize: PopupSize;
 }
 
@@ -26,6 +28,7 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	weekStartsOn: 1,
 	hiddenTaskIds: [],
 	statsView: 'grid',
+	statsMode: 'month',
 	popupSize: 'compact',
 };
 

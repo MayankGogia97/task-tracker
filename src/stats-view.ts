@@ -108,6 +108,7 @@ export class StatsView extends ItemView {
 	constructor(leaf: WorkspaceLeaf, plugin: TaskTrackerPlugin) {
 		super(leaf);
 		this.plugin = plugin;
+		this.mode = plugin.settings.statsMode; // reopen on the last tab you used
 	}
 
 	getViewType() {
@@ -414,6 +415,8 @@ export class StatsView extends ItemView {
 			if (m === this.mode) b.addClass('tt-pill-on');
 			b.onclick = () => {
 				this.mode = m;
+				this.plugin.settings.statsMode = m; // remembered for next time
+				void this.plugin.saveSettings();
 				void this.render();
 			};
 		}

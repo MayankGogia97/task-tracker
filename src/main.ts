@@ -193,6 +193,11 @@ export default class TaskTrackerPlugin extends Plugin {
 		if (!['compact', 'comfortable'].includes(this.settings.popupSize)) {
 			this.settings.popupSize = 'compact'; // also catches the removed "large"
 		}
+		if (
+			!['all', 'week', 'month', 'year'].includes(this.settings.statsMode)
+		) {
+			this.settings.statsMode = 'month';
+		}
 		for (const task of this.settings.tasks) {
 			task.color = task.color ?? '#4f8ef7';
 		}
