@@ -832,21 +832,25 @@
 	color: var(--text-muted);
 }
 
-/* markers on day cells: dot = count, ring = note, both = dot inside ring */
 .tt-marks {
 	display: flex;
 	align-items: center;
 	justify-content: center;
+	gap: 3px;
 	height: 14px;
 }
 
 .tt-mark {
-	width: 14px;
-	height: 14px;
+	display: block;
 	flex-shrink: 0;
 }
 
-.tt-marks-small .tt-mark {
+.tt-mark-dot {
+	width: 6px;
+	height: 6px;
+}
+
+.tt-mark-ring {
 	width: 12px;
 	height: 12px;
 }
@@ -940,4 +944,118 @@
 
 .tt-note-md > :last-child {
 	margin-bottom: 0;
+}
+
+/* ----- popup size presets ----- */
+.tt-popup {
+	--tt-u: 1;
+	--tt-btn: 28px;
+	--tt-icon: 14px;
+}
+
+.tt-popup.tt-size-comfortable {
+	--tt-u: 1.25;
+	--tt-btn: 32px;
+	--tt-icon: 16px;
+}
+
+.tt-popup.tt-size-large {
+	--tt-u: 1.5;
+	--tt-btn: 36px;
+	--tt-icon: 18px;
+}
+
+/* width, padding and base text size follow the preset; dates, weekdays and panel text are em-based, so they follow too */
+.tt-popup {
+	width: calc(300px * var(--tt-u));
+	padding: calc(12px * var(--tt-u));
+	font-size: calc(1em * var(--tt-u));
+}
+
+/* buttons and inputs have their own font size, so scale it explicitly */
+.tt-popup
+	:is(
+		.mod-cta,
+		.tt-input,
+		.tt-count-input,
+		.tt-note-input,
+		.tt-note-actions button
+	) {
+	font-size: calc(var(--font-ui-small) * var(--tt-u));
+}
+
+.tt-popup :is(.tt-add input, .tt-add button, .tt-filter-btn) {
+	height: calc(30px * var(--tt-u));
+}
+
+/* header: arrows and stats button */
+.tt-popup .tt-header .tt-nav,
+.tt-popup .tt-header .tt-stats-btn {
+	width: calc(28px * var(--tt-u));
+	height: calc(28px * var(--tt-u));
+}
+
+.tt-popup .tt-header .tt-nav svg,
+.tt-popup .tt-header .tt-stats-btn svg {
+	width: calc(16px * var(--tt-u));
+	height: calc(16px * var(--tt-u));
+}
+
+.tt-popup .tt-year-row {
+	height: calc(28px * var(--tt-u));
+}
+
+/* month and year pickers */
+.tt-popup .tt-picker-cell {
+	height: calc(44px * var(--tt-u));
+}
+
+/* edit mode */
+.tt-popup .tt-swatch {
+	width: calc(20px * var(--tt-u));
+	height: calc(20px * var(--tt-u));
+}
+
+.tt-popup .tt-custom {
+	width: calc(24px * var(--tt-u));
+	height: calc(24px * var(--tt-u));
+}
+
+/* task row buttons: pencil, note, minus, plus, save all share one square size */
+.tt-popup .tt-row .tt-step,
+.tt-popup .tt-row .tt-icon-btn {
+	width: var(--tt-btn);
+	height: var(--tt-btn);
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	line-height: 1;
+	background: var(--interactive-normal);
+	box-shadow: var(--input-shadow);
+	color: var(--text-muted);
+}
+
+.tt-popup .tt-row .tt-step:hover,
+.tt-popup .tt-row .tt-icon-btn:hover {
+	background: var(--interactive-hover);
+	color: var(--text-normal);
+}
+
+.tt-popup .tt-row .tt-icon-btn.tt-note-on,
+.tt-popup .tt-row .tt-icon-btn.tt-note-on:hover {
+	color: var(--interactive-accent);
+}
+
+.tt-popup .tt-row .tt-step svg,
+.tt-popup .tt-row .tt-icon-btn svg {
+	width: var(--tt-icon);
+	height: var(--tt-icon);
+}
+
+.tt-popup .tt-count-input {
+	width: calc(56px * var(--tt-u));
+	height: var(--tt-btn);
 }

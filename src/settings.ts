@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type TaskTrackerPlugin from './main';
+import type { PopupSize } from './types';
 
 export class TrackerSettingTab extends PluginSettingTab {
 	plugin: TaskTrackerPlugin;
@@ -23,6 +24,23 @@ export class TrackerSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				}),
 		);
+
+		new Setting(containerEl)
+			.setName('Calendar size')
+			.setDesc(
+				'Size of the calendar popup. Applies the next time you open it.',
+			)
+			.addDropdown((dd) =>
+				dd
+					.addOption('compact', 'Compact')
+					.addOption('comfortable', 'Comfortable')
+					.addOption('large', 'Large')
+					.setValue(this.plugin.settings.popupSize)
+					.onChange(async (value) => {
+						this.plugin.settings.popupSize = value as PopupSize;
+						await this.plugin.saveSettings();
+					}),
+			);
 
 		new Setting(containerEl).setName('Tasks').setHeading();
 

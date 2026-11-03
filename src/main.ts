@@ -190,6 +190,13 @@ export default class TaskTrackerPlugin extends Plugin {
 		const saved = await this.loadData();
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
 		this.settings.hiddenTaskIds = [...(this.settings.hiddenTaskIds ?? [])];
+		if (
+			!['compact', 'comfortable', 'large'].includes(
+				this.settings.popupSize,
+			)
+		) {
+			this.settings.popupSize = 'comfortable';
+		}
 
 		for (const task of this.settings.tasks) {
 			task.color = task.color ?? '#4f8ef7';

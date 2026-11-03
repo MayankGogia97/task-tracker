@@ -11,11 +11,14 @@ export interface LogEntry {
 	count: number;
 }
 
+export type PopupSize = 'compact' | 'comfortable' | 'large';
+
 export interface TrackerSettings {
 	tasks: Task[];
 	weekStartsOn: number; // 0 = Sunday, 1 = Monday
 	hiddenTaskIds: string[]; // tasks deselected in the filter; empty = all shown
 	statsView: 'grid' | 'table';
+	popupSize: PopupSize;
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
@@ -23,6 +26,7 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	weekStartsOn: 1,
 	hiddenTaskIds: [],
 	statsView: 'grid',
+	popupSize: 'comfortable',
 };
 
 export const COLORS = [

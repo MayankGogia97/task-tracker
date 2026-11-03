@@ -33,7 +33,8 @@ const SCROLL_PAUSE_MS = 1000;
 const clampCount = (n: number) => Math.min(9999, Math.max(0, Math.floor(n)));
 
 // One marker per task per day: dot = count, ring = note, dot inside the ring = both.
-// Ring and dot use the same centre and size in every state.
+// Ring and dot use the same centre and size in every state. A dot on its own gets a
+// narrow box and a ring a wider one, so dots sit close together and notes add width.
 function drawMarker(
 	parent: HTMLElement,
 	color: string,
@@ -41,9 +42,10 @@ function drawMarker(
 	hasNote: boolean,
 ) {
 	const svg = parent.createSvg('svg', {
-		cls: 'tt-mark',
-		attr: { viewBox: '0 0 14 14' },
+		attr: { viewBox: hasNote ? '1 1 12 12' : '4 4 6 6' },
 	});
+	svg.classList.add('tt-mark', hasNote ? 'tt-mark-ring' : 'tt-mark-dot');
+
 	if (hasNote) {
 		svg.createSvg('circle', {
 			attr: {
@@ -107,7 +109,9 @@ export class CalendarPopup {
 		this.onClosed = onClosed;
 		this.month = moment().startOf('month');
 		this.selected = moment().format('YYYY-MM-DD');
-		this.el = document.body.createDiv({ cls: 'tt-popup' });
+		this.el = document.body.createDiv({
+			cls: ['tt-popup', `tt-size-${plugin.settings.popupSize}`],
+		});
 	}
 
 	async open() {
@@ -411,7 +415,7 @@ export class CalendarPopup {
 			if (!text) return;
 			const preview = panel.createDiv({
 				cls: 'tt-note-preview',
-				text: plainPreview(text, 80),
+				text: 'Notes...',
 			});
 			preview.onclick = () => {
 				this.leaveNote();
@@ -788,7 +792,6 @@ export class CalendarPopup {
 				}
 
 				const marks = cell.createDiv({ cls: 'tt-marks' });
-				if (items.length > 2) marks.addClass('tt-marks-small');
 				const shown = items.length > 3 ? 2 : items.length;
 				for (const it of items.slice(0, shown)) {
 					drawMarker(marks, it.color, it.hasCount, it.hasNote);
@@ -850,10 +853,8 @@ export class CalendarPopup {
 					cls: 'tt-input',
 				});
 				input.value = task.name;
-				const save = row.createEl('button', {
-					text: '✓',
-					cls: 'tt-step',
-				});
+				const save = row.createEl('button', { cls: 'tt-step' });
+				setIcon(save, 'check');
 
 				const swatches = panel.createDiv({ cls: 'tt-swatches' });
 				const swatchEls: HTMLElement[] = [];
@@ -948,13 +949,15 @@ export class CalendarPopup {
 			noteBtn.ariaLabel = hasNote ? 'View note' : 'Add note';
 			noteBtn.onclick = () => this.toggleNote(task.id);
 
-			const minus = row.createEl('button', { text: '−', cls: 'tt-step' });
+			const minus = row.createEl('button', { cls: 'tt-step' });
+			setIcon(minus, 'minus');
 			const countEl = row.createSpan({
 				cls: 'tt-count tt-count-click',
 				text: String(this.getCount(this.selected, task.id)),
 			});
 			countEl.title = 'Click to type, scroll to change';
-			const plus = row.createEl('button', { text: '+', cls: 'tt-step' });
+			const plus = row.createEl('button', { cls: 'tt-step' });
+			setIcon(plus, 'plus');
 
 			minus.onclick = () => this.adjust(task.id, -1);
 			plus.onclick = () => this.adjust(task.id, 1);
