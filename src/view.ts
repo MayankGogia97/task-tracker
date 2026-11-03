@@ -7,6 +7,7 @@ import {
 	moment,
 	setIcon,
 	getIconIds,
+	Notice,
 } from 'obsidian';
 import type TaskTrackerPlugin from './main';
 import { drawTaskFilter } from './filter';
@@ -15,6 +16,7 @@ import { Tooltips } from './tooltip';
 import type { TipLine } from './tooltip';
 import { COLORS } from './types';
 import type { Task } from './types';
+import { loadSize, saveSize } from './size';
 
 interface Change {
 	taskId: string;
@@ -117,6 +119,10 @@ export class CalendarPopup {
 	previewComp: Component | null = null; // lifetime of the Markdown currently in it
 	previewTimer: number | null = null;
 	previewSeq = 0; // makes sure an older render can't overwrite a newer one
+	body: HTMLElement; // everything that gets redrawn; the edge handles live outside it
+	customW: number | null = null;
+	customH: number | null = null;
+	topOverride: number | null = null; // set by dragging the top edge, for this session only
 	tips = new Tooltips();
 	component = new Component(); // lifetime for rendered Markdown
 
@@ -133,14 +139,42 @@ export class CalendarPopup {
 		this.el = document.body.createDiv({
 			cls: ['tt-popup', `tt-size-${plugin.settings.popupSize}`],
 		});
+		this.body = this.el.createDiv({ cls: 'tt-body' });
+
+		// Edge handles (desktop only): right = width, top = height
+		if (!Platform.isMobile) {
+			const right = this.el.createDiv({ cls: 'tt-rz tt-rz-r' });
+			const top = this.el.createDiv({ cls: 'tt-rz tt-rz-t' });
+			right.addEventListener('pointerdown', (e: PointerEvent) =>
+				this.startDrag('r', e),
+			);
+			top.addEventListener('pointerdown', (e: PointerEvent) =>
+				this.startDrag('t', e),
+			);
+		}
 	}
 
 	async open() {
 		this.plugin.store.clearCache();
 		this.component.load();
+
+		if (!Platform.isMobile) {
+			const saved = loadSize(this.plugin.app.vault.getName());
+			this.customW = saved?.w ?? null;
+			this.customH = saved?.h ?? null;
+		}
+
 		document.addEventListener('pointerdown', this.onOutside, true);
 		document.addEventListener('keydown', this.onKey, true);
-		await this.render();
+		try {
+			await this.render();
+		} catch (e) {
+			console.error('Task Tracker: failed to draw the calendar', e);
+			new Notice(
+				`Task Tracker failed to draw: ${e instanceof Error ? e.message : String(e)}`,
+			);
+			void this.close(false);
+		}
 	}
 
 	// save = true keeps the drafts (and any note being edited), false throws them away
@@ -681,7 +715,7 @@ export class CalendarPopup {
 		} else {
 			const r = this.anchor.getBoundingClientRect();
 			left = r.right + 8;
-			top = r.top;
+			top = this.topOverride ?? r.top;
 		}
 
 		left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
@@ -690,19 +724,151 @@ export class CalendarPopup {
 		this.el.style.top = `${top}px`;
 	}
 
+	// ---------- resizing (desktop) ----------
+
+	presetWidth(): number {
+		return this.plugin.settings.popupSize === 'comfortable' ? 375 : 300;
+	}
+
+	// Smallest height that still shows the whole calendar, the footer and a little of the task list
+	minHeight(): number {
+		const cs = getComputedStyle(this.el);
+		const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+		const top =
+			this.body.querySelector<HTMLElement>('.tt-top')?.offsetHeight ?? 0;
+		const bottom =
+			this.body.querySelector<HTMLElement>('.tt-bottom')?.offsetHeight ??
+			0;
+		return Math.ceil(pad + top + bottom + 96);
+	}
+
+	applySize() {
+		if (Platform.isMobile) return;
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+
+		this.el.style.width =
+			this.customW === null
+				? ''
+				: `${Math.max(this.presetWidth(), Math.min(this.customW, vw - 16))}px`;
+
+		if (this.customH === null) {
+			this.el.style.height = '';
+			this.el.style.minHeight = '';
+		} else {
+			const min = this.minHeight();
+			this.el.style.minHeight = `${min}px`;
+			this.el.style.height = `${Math.max(min, Math.min(this.customH, vh - 16))}px`;
+		}
+	}
+
+	startDrag(edge: 'r' | 't' | 'b', e: PointerEvent) {
+		if (e.button !== 0) return;
+		e.preventDefault();
+		const target = e.currentTarget as HTMLElement;
+		target.setPointerCapture(e.pointerId);
+
+		const rect = this.el.getBoundingClientRect();
+		const startX = e.clientX;
+		const startY = e.clientY;
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+		const minW = this.presetWidth();
+		const minH = this.minHeight();
+
+		const move = (ev: PointerEvent) => {
+			if (edge === 'r') {
+				const w = Math.max(
+					minW,
+					Math.min(
+						rect.width + (ev.clientX - startX),
+						vw - 8 - rect.left,
+					),
+				);
+				this.customW = Math.round(w);
+				this.el.style.width = `${this.customW}px`;
+				return;
+			}
+
+			const dy = ev.clientY - startY;
+			const raw = edge === 'b' ? rect.height + dy : rect.height - dy;
+			const maxH = edge === 'b' ? vh - 8 - rect.top : rect.bottom - 8;
+			const h = Math.round(Math.max(minH, Math.min(raw, maxH)));
+			this.customH = h;
+			this.el.style.minHeight = `${minH}px`;
+			this.el.style.height = `${h}px`;
+
+			if (edge === 't') {
+				// the bottom edge stays put, so the popup grows upward
+				const top = rect.bottom - h;
+				this.topOverride = top;
+				this.el.style.top = `${top}px`;
+			}
+		};
+
+		const up = () => {
+			target.removeEventListener('pointermove', move);
+			target.removeEventListener('pointerup', up);
+			target.removeEventListener('pointercancel', up);
+			saveSize(this.plugin.app.vault.getName(), {
+				w: this.customW,
+				h: this.customH,
+			});
+			void this.render(); // brings up the reset button
+		};
+
+		target.addEventListener('pointermove', move);
+		target.addEventListener('pointerup', up);
+		target.addEventListener('pointercancel', up);
+	}
+
+	resetSize() {
+		this.customW = null;
+		this.customH = null;
+		this.topOverride = null;
+		saveSize(this.plugin.app.vault.getName(), null);
+		void this.render();
+	}
+
+	// Bottom strip: the grip you drag for height, and the reset button once the size has changed
+	drawEdge(parent: HTMLElement) {
+		if (Platform.isMobile) return;
+		const edge = parent.createDiv({ cls: 'tt-edge' });
+		edge.createDiv({ cls: 'tt-grip' });
+		edge.addEventListener('pointerdown', (e: PointerEvent) => {
+			if ((e.target as HTMLElement).closest('.tt-reset-btn')) return;
+			this.startDrag('b', e);
+		});
+
+		if (this.customW !== null || this.customH !== null) {
+			const reset = edge.createEl('button', {
+				cls: 'tt-head-btn tt-reset-btn',
+			});
+			setIcon(reset, 'minimize-2');
+			reset.ariaLabel = 'Reset size';
+			reset.onclick = () => this.resetSize();
+		}
+	}
+
 	// ---------- drawing ----------
 
 	async render() {
 		if (this.closed) return;
 		this.tips.hide();
 		this.hidePreview();
-		const root = this.el;
+		const root = this.body;
 
 		// Month / year pickers replace the whole popup content
 		if (this.mode !== 'days') {
 			root.empty();
-			if (this.mode === 'months') this.drawMonthPicker(root);
-			else this.drawYearPicker(root);
+			const wrap = root
+				.createDiv({ cls: 'tt-top' })
+				.createDiv({ cls: 'tt-center' });
+			if (this.mode === 'months') this.drawMonthPicker(wrap);
+			else this.drawYearPicker(wrap);
+			root.createDiv({ cls: 'tt-spacer' });
+			this.drawEdge(root.createDiv({ cls: 'tt-bottom' }));
+			this.applySize();
 			this.position();
 			return;
 		}
@@ -712,12 +878,27 @@ export class CalendarPopup {
 		if (this.closed || this.mode !== 'days') return; // things changed while loading
 
 		root.empty();
-		this.drawHeader(root);
-		this.drawFilter(root);
-		this.drawGrid(root);
+
+		// 1. the calendar: never scrolls, always centred at its normal size
+		const top = root.createDiv({ cls: 'tt-top' });
+		const center = top.createDiv({ cls: 'tt-center' });
+		this.drawHeader(center);
+		this.drawFilter(center);
+		this.drawGrid(center);
+
+		// 2. extra height goes here, between the calendar and the tasks
+		root.createDiv({ cls: 'tt-spacer' });
+
+		// 3. the task list: the only part that scrolls
 		this.drawDayPanel(root);
-		this.drawAddTask(root);
-		this.drawUnsaved(root);
+
+		// 4. pinned footer
+		const bottom = root.createDiv({ cls: 'tt-bottom' });
+		this.drawAddTask(bottom);
+		this.drawUnsaved(bottom);
+		this.drawEdge(bottom);
+
+		this.applySize();
 		this.position();
 	}
 

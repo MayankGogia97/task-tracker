@@ -11,7 +11,7 @@ export interface LogEntry {
 	count: number;
 }
 
-export type PopupSize = 'compact' | 'comfortable' | 'large';
+export type PopupSize = 'compact' | 'comfortable';
 
 export interface TrackerSettings {
 	tasks: Task[];
@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	weekStartsOn: 1,
 	hiddenTaskIds: [],
 	statsView: 'grid',
-	popupSize: 'comfortable',
+	popupSize: 'compact',
 };
 
 export const COLORS = [

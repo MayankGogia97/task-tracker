@@ -34,7 +34,6 @@ export class TrackerSettingTab extends PluginSettingTab {
 				dd
 					.addOption('compact', 'Compact')
 					.addOption('comfortable', 'Comfortable')
-					.addOption('large', 'Large')
 					.setValue(this.plugin.settings.popupSize)
 					.onChange(async (value) => {
 						this.plugin.settings.popupSize = value as PopupSize;

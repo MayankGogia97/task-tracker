@@ -953,12 +953,6 @@
 	--tt-icon: 16px;
 }
 
-.tt-popup.tt-size-large {
-	--tt-u: 1.5;
-	--tt-btn: 36px;
-	--tt-icon: 18px;
-}
-
 /* width, padding and base text size follow the preset; dates, weekdays and panel text are em-based, so they follow too */
 .tt-popup {
 	width: calc(300px * var(--tt-u));
@@ -1155,4 +1149,129 @@
 
 .tt-note-live-body > :last-child {
 	margin-bottom: 0;
+}
+
+/* ----- layout: calendar | gap | task list | footer ----- */
+.tt-popup {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden; /* the popup itself never scrolls; only the task list does */
+}
+
+.tt-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.tt-top,
+.tt-bottom {
+	flex: none;
+}
+
+/* the calendar stays centred at its normal width, however wide the popup gets */
+.tt-center {
+	width: 100%;
+	max-width: calc(276px * var(--tt-u));
+	margin: 0 auto;
+}
+
+/* extra height collects here, between the calendar and the tasks */
+.tt-spacer {
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+.tt-popup .tt-panel {
+	flex: 0 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	margin-top: 10px;
+	padding-top: 0;
+}
+
+.tt-popup .tt-panel-title {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	margin: 0;
+	padding: 10px 0 6px;
+	background: var(--background-primary);
+}
+
+/* ----- edge handles ----- */
+.tt-rz {
+	position: absolute;
+	z-index: 5;
+	touch-action: none;
+}
+
+.tt-rz-r {
+	top: 8px;
+	bottom: 8px;
+	right: 0;
+	width: 6px;
+	cursor: ew-resize;
+}
+
+.tt-rz-t {
+	left: 8px;
+	right: 8px;
+	top: 0;
+	height: 6px;
+	cursor: ns-resize;
+}
+
+.tt-rz:hover {
+	background: var(--background-modifier-border-hover);
+	opacity: 0.6;
+}
+
+.tt-edge {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: calc(22px * var(--tt-u));
+	margin-top: 6px;
+	cursor: ns-resize;
+	touch-action: none;
+}
+
+.tt-grip {
+	width: 36px;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--background-modifier-border-hover);
+}
+
+.tt-popup .tt-reset-btn {
+	position: absolute;
+	right: 0;
+	top: 50%;
+	transform: translateY(-50%);
+	width: 22px;
+	height: 22px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--interactive-normal);
+	box-shadow: var(--input-shadow);
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.tt-popup .tt-reset-btn svg {
+	width: 13px;
+	height: 13px;
+}
+
+.is-mobile .tt-rz,
+.is-mobile .tt-edge {
+	display: none;
 }
