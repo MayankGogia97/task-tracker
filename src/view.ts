@@ -6,6 +6,7 @@ import {
 	Platform,
 	moment,
 	setIcon,
+	getIconIds,
 } from 'obsidian';
 import type TaskTrackerPlugin from './main';
 import { drawTaskFilter } from './filter';
@@ -63,6 +64,22 @@ function drawMarker(
 			attr: { cx: 7, cy: 7, r: 2.6, fill: color },
 		});
 	}
+}
+
+// The "return" arrow: a wide, short reversed C with the arrowhead at the bottom
+function drawReturnIcon(parent: HTMLElement) {
+	const svg = parent.createSvg('svg', {
+		attr: {
+			viewBox: '0 0 24 24',
+			fill: 'none',
+			stroke: 'currentColor',
+			'stroke-width': 2,
+			'stroke-linecap': 'round',
+			'stroke-linejoin': 'round',
+		},
+	});
+	svg.createSvg('path', { attr: { d: 'M5 6h10a4 4 0 0 1 0 8H5' } });
+	svg.createSvg('path', { attr: { d: 'M8 11l-3 3 3 3' } });
 }
 
 export class CalendarPopup {
@@ -410,7 +427,7 @@ export class CalendarPopup {
 				? this.noteOpen
 				: null;
 
-		// Collapsed: a one-line preview, if there is a note
+		// Collapsed: a "Notes..." line, if there is a note
 		if (!open) {
 			if (!text) return;
 			const preview = panel.createDiv({
@@ -428,7 +445,7 @@ export class CalendarPopup {
 		const box = panel.createDiv({ cls: 'tt-note-box' });
 		const date = this.selected;
 
-		// Viewing: rendered Markdown
+		// Reading: rendered Markdown. Click the text to edit.
 		if (open.mode === 'view' && text) {
 			const md = box.createDiv({ cls: 'tt-note-md' });
 			void MarkdownRenderer.render(
@@ -438,22 +455,39 @@ export class CalendarPopup {
 				'',
 				this.component,
 			);
-			md.addEventListener('click', (e) => {
-				const a = (e.target as HTMLElement).closest('a.internal-link');
-				const href = a?.getAttribute('data-href');
-				if (!href) return;
-				e.preventDefault();
-				void this.plugin.app.workspace.openLinkText(href, '', false);
-			});
 
-			const actions = box.createDiv({ cls: 'tt-note-actions' });
-			const edit = actions.createEl('button', { text: 'Edit' });
-			const close = actions.createEl('button', { text: 'Close' });
-			edit.onclick = () => {
+			md.addEventListener('click', (e) => {
+				const el = e.target as HTMLElement;
+
+				// links do their own thing and never start an edit
+				const link = el.closest('a');
+				if (link) {
+					const href = link.getAttribute('data-href');
+					if (link.classList.contains('internal-link') && href) {
+						e.preventDefault();
+						void this.plugin.app.workspace.openLinkText(
+							href,
+							'',
+							false,
+						);
+					}
+					return;
+				}
+				if (el.closest('input, button')) return; // checkboxes, buttons
+				if ((window.getSelection()?.toString() ?? '').length > 0)
+					return; // selecting text
+
 				this.noteOpen = { taskId: task.id, mode: 'edit' };
 				this.focusNote = true;
 				void this.render();
-			};
+			});
+
+			const actions = box.createDiv({ cls: 'tt-note-actions' });
+			const close = actions.createEl('button', {
+				cls: 'tt-nb tt-nb-close',
+			});
+			drawReturnIcon(close);
+			close.ariaLabel = 'Close note';
 			close.onclick = () => {
 				this.noteOpen = null;
 				void this.render();
@@ -503,12 +537,17 @@ export class CalendarPopup {
 			cls: 'tt-note-hint',
 			text: 'Ctrl/Cmd+Enter to save',
 		});
-		const cancelBtn = actions.createEl('button', { text: 'Cancel' });
-		const saveBtn = actions.createEl('button', {
-			text: 'Save',
-			cls: 'mod-cta',
+
+		const cancelBtn = actions.createEl('button', {
+			cls: 'tt-nb tt-nb-cancel',
 		});
+		setIcon(cancelBtn, 'x');
+		cancelBtn.ariaLabel = 'Discard';
 		cancelBtn.onclick = cancel;
+
+		const saveBtn = actions.createEl('button', { cls: 'tt-nb tt-nb-save' });
+		setIcon(saveBtn, 'check');
+		saveBtn.ariaLabel = 'Save note';
 		saveBtn.onclick = () => void save();
 
 		if (this.focusNote) {
@@ -575,20 +614,39 @@ export class CalendarPopup {
 	drawHeader(root: HTMLElement) {
 		const header = root.createDiv({ cls: 'tt-header' });
 
-		// Row 1: year centered, stats button pinned to the right
+		// Row 1: notes on the left, year in the middle, stats and graph on the right
 		const top = header.createDiv({ cls: 'tt-year-row' });
+		const left = top.createDiv({ cls: 'tt-head-left' });
 		const year = top.createDiv({
 			cls: 'tt-year tt-clickable',
 			text: this.month.format('YYYY'),
 		});
+		const right = top.createDiv({ cls: 'tt-head-right' });
 		year.onclick = () => this.openYears();
 
-		const statsBtn = top.createEl('button', { cls: 'tt-nav tt-stats-btn' });
+		// older Obsidian versions may not have the notebook icon
+		const notesIcon = getIconIds().includes('notebook-text')
+			? 'notebook-text'
+			: 'book-open';
+
+		const notesBtn = left.createEl('button', { cls: 'tt-nav tt-head-btn' });
+		setIcon(notesBtn, notesIcon);
+		notesBtn.ariaLabel = 'All notes'; // does nothing yet
+
+		const statsBtn = right.createEl('button', {
+			cls: 'tt-nav tt-head-btn',
+		});
 		setIcon(statsBtn, 'bar-chart-3');
 		statsBtn.ariaLabel = 'Open stats';
 		statsBtn.onclick = () => {
 			void this.plugin.openStats(); // saves your drafts, closes this popup, opens the page
 		};
+
+		const graphBtn = right.createEl('button', {
+			cls: 'tt-nav tt-head-btn',
+		});
+		setIcon(graphBtn, 'trending-up');
+		graphBtn.ariaLabel = 'Graph'; // does nothing yet
 
 		// Row 2: month with arrows
 		const row = header.createDiv({ cls: 'tt-month-row' });
