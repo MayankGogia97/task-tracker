@@ -113,6 +113,10 @@ export class CalendarPopup {
 	noteDraftText: string | null = null; // typed text that survives a redraw
 	focusNote = false;
 	flushNote: (() => Promise<void>) | null = null; // saves the open editor
+	preview: HTMLElement | null = null; // the floating live preview
+	previewComp: Component | null = null; // lifetime of the Markdown currently in it
+	previewTimer: number | null = null;
+	previewSeq = 0; // makes sure an older render can't overwrite a newer one
 	tips = new Tooltips();
 	component = new Component(); // lifetime for rendered Markdown
 
@@ -152,6 +156,7 @@ export class CalendarPopup {
 		document.removeEventListener('pointerdown', this.onOutside, true);
 		document.removeEventListener('keydown', this.onKey, true);
 		this.tips.hide();
+		this.hidePreview();
 		this.component.unload();
 		this.el.remove();
 
@@ -391,7 +396,110 @@ export class CalendarPopup {
 		this.flushNote = null;
 		this.noteOpen = null;
 		this.noteDraftText = null;
+		this.hidePreview();
 		if (flush) void flush();
+	}
+
+	hidePreview() {
+		this.previewSeq++; // cancels any render still in progress
+		if (this.previewTimer !== null) {
+			window.clearTimeout(this.previewTimer);
+			this.previewTimer = null;
+		}
+		this.preview?.remove();
+		this.preview = null;
+		if (this.previewComp) {
+			this.component.removeChild(this.previewComp);
+			this.previewComp = null;
+		}
+	}
+
+	// Wires a note text box to the floating preview
+	attachLivePreview(ta: HTMLTextAreaElement) {
+		ta.addEventListener('input', () => {
+			if (this.previewTimer !== null)
+				window.clearTimeout(this.previewTimer);
+			this.previewTimer = window.setTimeout(() => {
+				this.previewTimer = null;
+				void this.updatePreview(ta);
+			}, 150);
+		});
+		void this.updatePreview(ta); // shows straight away if the note already has text
+	}
+
+	async updatePreview(ta: HTMLTextAreaElement) {
+		const text = ta.value;
+		if (text.trim() === '') {
+			this.hidePreview();
+			return;
+		}
+
+		const seq = ++this.previewSeq;
+		const comp = this.component.addChild(new Component());
+		const body = createDiv({ cls: 'tt-note-live-body' });
+		await MarkdownRenderer.render(this.plugin.app, text, body, '', comp);
+
+		// something newer happened while rendering: throw this result away
+		if (seq !== this.previewSeq || this.closed || !ta.isConnected) {
+			this.component.removeChild(comp);
+			return;
+		}
+
+		if (this.previewComp) this.component.removeChild(this.previewComp);
+		this.previewComp = comp;
+
+		if (!this.preview) {
+			this.preview = document.body.createDiv({ cls: 'tt-note-live' });
+			this.preview.createDiv({
+				cls: 'tt-note-live-label',
+				text: 'Preview',
+			});
+		}
+		const tip = this.preview;
+		tip.querySelector('.tt-note-live-body')?.remove();
+		tip.appendChild(body);
+		tip.style.fontSize = getComputedStyle(this.el).fontSize; // follows Compact / Comfortable
+
+		this.positionPreview(ta);
+		tip.scrollTop = tip.scrollHeight; // follow the end of a long note
+	}
+
+	positionPreview(ta: HTMLElement) {
+		const tip = this.preview;
+		if (!tip) return;
+
+		const pop = this.el.getBoundingClientRect();
+		const box = ta.getBoundingClientRect();
+		const m = 8;
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+
+		// beside the popup on desktop, if there's room on either side
+		let left: number | null = null;
+		if (!Platform.isMobile) {
+			const w = 320;
+			if (pop.right + m + w <= vw - m) left = pop.right + m;
+			else if (pop.left - m - w >= m) left = pop.left - m - w;
+		}
+
+		if (left !== null) {
+			tip.style.width = '320px';
+			tip.style.maxHeight = `${Math.min(vh - m * 2, vh * 0.7)}px`;
+			tip.style.left = `${left}px`;
+			tip.style.bottom = 'auto';
+			const top = Math.max(
+				m,
+				Math.min(box.top, vh - tip.offsetHeight - m),
+			);
+			tip.style.top = `${top}px`;
+		} else {
+			// phone (or no room beside the popup): above the text box
+			tip.style.width = `${pop.width}px`;
+			tip.style.left = `${Math.max(m, pop.left)}px`;
+			tip.style.top = 'auto';
+			tip.style.bottom = `${vh - box.top + m}px`;
+			tip.style.maxHeight = `${Math.max(80, box.top - m * 2)}px`;
+		}
 	}
 
 	toggleNote(taskId: string) {
@@ -504,6 +612,7 @@ export class CalendarPopup {
 		ta.addEventListener('input', () => {
 			this.noteDraftText = ta.value;
 		});
+		this.attachLivePreview(ta);
 
 		const save = async () => {
 			const v = ta.value;
@@ -586,6 +695,7 @@ export class CalendarPopup {
 	async render() {
 		if (this.closed) return;
 		this.tips.hide();
+		this.hidePreview();
 		const root = this.el;
 
 		// Month / year pickers replace the whole popup content

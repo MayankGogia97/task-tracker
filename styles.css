@@ -1127,3 +1127,32 @@
 .tt-note-md {
 	cursor: text;
 }
+
+/* live preview while typing a note */
+.tt-note-live {
+	position: fixed;
+	z-index: var(--layer-tooltip);
+	box-sizing: border-box;
+	overflow-y: auto;
+	padding: 10px 12px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	box-shadow: var(--shadow-s);
+	pointer-events: none; /* never blocks clicks, never counts as "outside" */
+}
+
+.tt-note-live-label {
+	margin-bottom: 4px;
+	font-size: 0.7em;
+	color: var(--text-faint);
+}
+
+.tt-note-live-body > :first-child {
+	margin-top: 0;
+}
+
+.tt-note-live-body > :last-child {
+	margin-bottom: 0;
+}
