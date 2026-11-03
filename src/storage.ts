@@ -1,5 +1,5 @@
 import { App } from 'obsidian';
-import { LogEntry } from './types';
+import { Note, LogEntry } from './types';
 
 const OLD_FOLDER = 'TaskTracker';
 const NEW_FOLDER_NAME = 'task-tracker-data';
@@ -9,6 +9,7 @@ export class LogStore {
 	app: App;
 	folder: string;
 	private cache = new Map<string, LogEntry[]>(); // month -> entries
+	private noteCache = new Map<string, Note[]>(); // month -> notes
 
 	constructor(app: App) {
 		this.app = app;
@@ -22,6 +23,7 @@ export class LogStore {
 	// Call when the popup or stats page opens, so Drive-synced changes show up
 	clearCache(): void {
 		this.cache.clear();
+		this.noteCache.clear();
 	}
 
 	private async ensureFolder(): Promise<void> {
@@ -111,6 +113,48 @@ export class LogStore {
 
 	async loadAll(): Promise<LogEntry[]> {
 		return this.loadRange('0000-00', '9999-99');
+	}
+
+	// ---------- notes ----------
+
+	private notePath(month: string): string {
+		return `${this.folder}/notes-${month}.json`;
+	}
+
+	async loadNotes(month: string): Promise<Note[]> {
+		const hit = this.noteCache.get(month);
+		if (hit) return hit.map((n) => ({ ...n }));
+
+		const adapter = this.app.vault.adapter;
+		const p = this.notePath(month);
+		let notes: Note[] = [];
+		if (await adapter.exists(p)) {
+			const data = JSON.parse(await adapter.read(p));
+			notes = Array.isArray(data) ? data : (data.notes ?? []);
+		}
+		this.noteCache.set(month, notes);
+		return notes.map((n) => ({ ...n }));
+	}
+
+	// Empty text deletes the note
+	async saveNote(taskId: string, date: string, text: string): Promise<void> {
+		const month = date.slice(0, 7);
+		const rest = (await this.loadNotes(month)).filter(
+			(n) => !(n.taskId === taskId && n.date === date),
+		);
+		if (text.trim() !== '')
+			rest.push({ taskId, date, text, updatedAt: Date.now() });
+
+		await this.ensureFolder();
+		const file = { version: 1, notes: rest };
+		await this.app.vault.adapter.write(
+			this.notePath(month),
+			JSON.stringify(file, null, 2),
+		);
+		this.noteCache.set(
+			month,
+			rest.map((n) => ({ ...n })),
+		);
 	}
 
 	// ---------- writing ----------

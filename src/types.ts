@@ -33,3 +33,10 @@ export const COLORS = [
 	'#a371f7',
 	'#f778ba',
 ];
+
+export interface Note {
+	taskId: string;
+	date: string; // "2026-10-26"
+	text: string; // Markdown, as typed
+	updatedAt: number;
+}

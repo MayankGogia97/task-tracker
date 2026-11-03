@@ -147,12 +147,6 @@
 	line-height: 1;
 }
 
-.tt-dots {
-	display: flex;
-	gap: 2px;
-	height: 6px;
-}
-
 .tt-dot {
 	display: inline-block;
 	width: 6px;
@@ -836,4 +830,114 @@
 
 .tt-tooltip-line {
 	color: var(--text-muted);
+}
+
+/* markers on day cells: dot = count, ring = note, both = dot inside ring */
+.tt-marks {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 14px;
+}
+
+.tt-mark {
+	width: 14px;
+	height: 14px;
+	flex-shrink: 0;
+}
+
+.tt-marks-small .tt-mark {
+	width: 12px;
+	height: 12px;
+}
+
+.tt-marks-more {
+	margin-left: 1px;
+	font-size: 0.6em;
+	line-height: 1;
+	color: var(--text-muted);
+}
+
+/* bubble mode: a short bar under the date means there is a note */
+.tt-note-slot {
+	position: relative;
+	z-index: 2;
+	display: flex;
+	justify-content: center;
+	height: 3px;
+}
+
+.tt-note-bar {
+	width: 12px;
+	height: 3px;
+	border-radius: 2px;
+}
+
+.tt-day.tt-has-hint {
+	cursor: pointer;
+}
+
+/* notes in the day panel */
+.tt-icon-btn.tt-note-on {
+	color: var(--interactive-accent);
+}
+
+.tt-note-preview {
+	margin: -2px 0 6px 14px;
+	font-size: 0.75em;
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+.tt-note-preview:hover {
+	color: var(--text-normal);
+}
+
+.tt-note-box {
+	margin: 2px 0 8px 14px;
+}
+
+.tt-note-input {
+	width: 100%;
+	min-height: 80px;
+	resize: vertical;
+	font-size: 0.85em;
+}
+
+.tt-note-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.tt-note-hint {
+	margin-right: auto;
+	font-size: 0.7em;
+	color: var(--text-faint);
+}
+
+.is-mobile .tt-note-hint {
+	display: none;
+}
+
+.tt-note-md {
+	max-height: 200px;
+	overflow-y: auto;
+	padding: 6px 10px;
+	border-radius: 6px;
+	background: var(--background-secondary);
+	font-size: 0.85em;
+}
+
+.tt-note-md > :first-child {
+	margin-top: 0;
+}
+
+.tt-note-md > :last-child {
+	margin-bottom: 0;
 }

@@ -1,7 +1,25 @@
-import { App, Modal, Platform, moment, setIcon } from 'obsidian';
+import {
+	App,
+	Component,
+	MarkdownRenderer,
+	Modal,
+	Platform,
+	moment,
+	setIcon,
+} from 'obsidian';
 import type TaskTrackerPlugin from './main';
-import { COLORS } from './types';
 import { drawTaskFilter } from './filter';
+import { plainPreview } from './notes';
+import { Tooltips } from './tooltip';
+import type { TipLine } from './tooltip';
+import { COLORS } from './types';
+import type { Task } from './types';
+
+interface Change {
+	taskId: string;
+	date: string;
+	count: number;
+}
 
 interface UndoStep {
 	taskId: string;
@@ -14,10 +32,35 @@ const MAX_UNDO = 5;
 const SCROLL_PAUSE_MS = 1000;
 const clampCount = (n: number) => Math.min(9999, Math.max(0, Math.floor(n)));
 
-interface Change {
-	taskId: string;
-	date: string;
-	count: number;
+// One marker per task per day: dot = count, ring = note, dot inside the ring = both.
+// Ring and dot use the same centre and size in every state.
+function drawMarker(
+	parent: HTMLElement,
+	color: string,
+	hasCount: boolean,
+	hasNote: boolean,
+) {
+	const svg = parent.createSvg('svg', {
+		cls: 'tt-mark',
+		attr: { viewBox: '0 0 14 14' },
+	});
+	if (hasNote) {
+		svg.createSvg('circle', {
+			attr: {
+				cx: 7,
+				cy: 7,
+				r: 5.2,
+				fill: 'none',
+				stroke: color,
+				'stroke-width': 1.1,
+			},
+		});
+	}
+	if (hasCount) {
+		svg.createSvg('circle', {
+			attr: { cx: 7, cy: 7, r: 2.6, fill: color },
+		});
+	}
 }
 
 export class CalendarPopup {
@@ -36,12 +79,23 @@ export class CalendarPopup {
 	decadeStart = 0;
 
 	cache = new Map<string, Map<string, number>>(); // saved counts, per month
-	pending = new Map<string, Change>(); // unsaved drafts
+	pending = new Map<string, Change>(); // unsaved count drafts
 	closed = false;
 	lastWheel = 0;
+
+	// undo (counts only)
 	undoStack: UndoStep[] = [];
 	openStep: UndoStep | null = null; // the scroll step that's still collecting ticks
 	openTimer: number | null = null;
+
+	// notes
+	notes = new Map<string, string>(); // "date|taskId" -> note text
+	noteOpen: { taskId: string; mode: 'view' | 'edit' } | null = null;
+	noteDraftText: string | null = null; // typed text that survives a redraw
+	focusNote = false;
+	flushNote: (() => Promise<void>) | null = null; // saves the open editor
+	tips = new Tooltips();
+	component = new Component(); // lifetime for rendered Markdown
 
 	constructor(
 		plugin: TaskTrackerPlugin,
@@ -58,19 +112,29 @@ export class CalendarPopup {
 
 	async open() {
 		this.plugin.store.clearCache();
+		this.component.load();
 		document.addEventListener('pointerdown', this.onOutside, true);
 		document.addEventListener('keydown', this.onKey, true);
 		await this.render();
 	}
 
-	// save = true keeps the drafts, false throws them away
+	// save = true keeps the drafts (and any note being edited), false throws them away
 	async close(save = false) {
 		if (this.closed) return;
 		this.closed = true;
+
+		// read the note editor now, before the popup is removed
+		const noteSave = save && this.flushNote ? this.flushNote() : null;
+		this.flushNote = null;
+
 		if (this.openTimer !== null) window.clearTimeout(this.openTimer);
 		document.removeEventListener('pointerdown', this.onOutside, true);
 		document.removeEventListener('keydown', this.onKey, true);
+		this.tips.hide();
+		this.component.unload();
 		this.el.remove();
+
+		if (noteSave) await noteSave;
 		if (save && this.pending.size > 0) {
 			await this.plugin.saveCounts([...this.pending.values()]);
 		}
@@ -106,25 +170,33 @@ export class CalendarPopup {
 			this.undo();
 			return;
 		}
+
 		if (e.key !== 'Escape') return;
 		if (document.querySelector('.modal-container')) return; // let the dialog handle it
 		const target = e.target as HTMLElement | null;
 		if (target?.classList?.contains('tt-count-input')) return; // the input handles it
+		if (target?.classList?.contains('tt-note-input')) return; // the note editor handles it
 
 		if (this.mode !== 'days') {
 			this.mode = 'days';
-			this.render();
+			void this.render();
 			return;
 		}
 		if (this.filterState.open) {
 			this.filterState.open = false;
-			this.render();
+			void this.render();
 			return;
 		}
-
 		if (this.editingTaskId) {
 			this.editingTaskId = null;
-			this.render();
+			void this.render();
+			return;
+		}
+		if (this.noteOpen) {
+			this.noteOpen = null;
+			this.flushNote = null;
+			this.noteDraftText = null;
+			void this.render();
 			return;
 		}
 		void this.close(false); // plain calendar: discard drafts and close
@@ -134,13 +206,19 @@ export class CalendarPopup {
 
 	async ensureMonth(month: string) {
 		if (this.cache.has(month)) return;
-		const entries = await this.plugin.store.load(month);
+		const [entries, notes] = await Promise.all([
+			this.plugin.store.load(month),
+			this.plugin.store.loadNotes(month),
+		]);
+
 		const map = new Map<string, number>();
 		for (const e of entries) {
 			const key = `${e.date}|${e.taskId}`;
 			map.set(key, (map.get(key) ?? 0) + e.count);
 		}
 		this.cache.set(month, map);
+
+		for (const n of notes) this.notes.set(`${n.date}|${n.taskId}`, n.text);
 	}
 
 	getCount(date: string, taskId: string): number {
@@ -151,7 +229,7 @@ export class CalendarPopup {
 	}
 
 	setCount(date: string, taskId: string, value: number) {
-		const n = Math.min(9999, Math.max(0, Math.floor(value)));
+		const n = clampCount(value);
 		const key = `${date}|${taskId}`;
 		const saved = this.cache.get(date.slice(0, 7))?.get(key) ?? 0;
 		if (n === saved)
@@ -253,7 +331,7 @@ export class CalendarPopup {
 			done = true;
 			const n = parseInt(input.value, 10);
 			if (!Number.isNaN(n)) this.setTyped(taskId, n);
-			this.render();
+			void this.render();
 		};
 
 		input.onkeydown = (e) => {
@@ -261,12 +339,180 @@ export class CalendarPopup {
 			else if (e.key === 'Escape') {
 				e.stopPropagation();
 				done = true; // cancel this edit only
-				this.render();
+				void this.render();
 			}
 		};
 		input.onblur = commit;
 		input.focus();
 		input.select();
+	}
+
+	// ---------- notes ----------
+
+	getNote(date: string, taskId: string): string {
+		return this.notes.get(`${date}|${taskId}`) ?? '';
+	}
+
+	// Saves (or deletes, if empty) a note. Skips the write if nothing changed.
+	async saveNoteText(taskId: string, date: string, raw: string) {
+		this.noteDraftText = null;
+		const text = raw.trim() === '' ? '' : raw.replace(/\s+$/, '');
+		const key = `${date}|${taskId}`;
+		if (text === (this.notes.get(key) ?? '')) return;
+		if (text === '') this.notes.delete(key);
+		else this.notes.set(key, text);
+		await this.plugin.store.saveNote(taskId, date, text);
+	}
+
+	// Closes any open note. An editor that's still open is saved, not discarded.
+	leaveNote() {
+		const flush = this.flushNote;
+		this.flushNote = null;
+		this.noteOpen = null;
+		this.noteDraftText = null;
+		if (flush) void flush();
+	}
+
+	toggleNote(taskId: string) {
+		const open = this.noteOpen;
+		if (open && open.taskId === taskId) {
+			this.leaveNote();
+			void this.render();
+			return;
+		}
+		this.leaveNote();
+		const has = this.getNote(this.selected, taskId) !== '';
+		this.noteOpen = { taskId, mode: has ? 'view' : 'edit' };
+		this.focusNote = !has;
+		void this.render();
+	}
+
+	// Task name + first line of each note, for the hover / long-press preview
+	noteLines(date: string, tasks: Task[]): TipLine[] {
+		const lines: TipLine[] = [];
+		for (const t of tasks) {
+			const text = this.getNote(date, t.id);
+			if (!text) continue;
+			lines.push({ text: t.name, head: true });
+			lines.push({ text: plainPreview(text, 80) });
+		}
+		return lines;
+	}
+
+	drawNote(panel: HTMLElement, task: Task) {
+		const text = this.getNote(this.selected, task.id);
+		const open =
+			this.noteOpen && this.noteOpen.taskId === task.id
+				? this.noteOpen
+				: null;
+
+		// Collapsed: a one-line preview, if there is a note
+		if (!open) {
+			if (!text) return;
+			const preview = panel.createDiv({
+				cls: 'tt-note-preview',
+				text: plainPreview(text, 80),
+			});
+			preview.onclick = () => {
+				this.leaveNote();
+				this.noteOpen = { taskId: task.id, mode: 'view' };
+				void this.render();
+			};
+			return;
+		}
+
+		const box = panel.createDiv({ cls: 'tt-note-box' });
+		const date = this.selected;
+
+		// Viewing: rendered Markdown
+		if (open.mode === 'view' && text) {
+			const md = box.createDiv({ cls: 'tt-note-md' });
+			void MarkdownRenderer.render(
+				this.plugin.app,
+				text,
+				md,
+				'',
+				this.component,
+			);
+			md.addEventListener('click', (e) => {
+				const a = (e.target as HTMLElement).closest('a.internal-link');
+				const href = a?.getAttribute('data-href');
+				if (!href) return;
+				e.preventDefault();
+				void this.plugin.app.workspace.openLinkText(href, '', false);
+			});
+
+			const actions = box.createDiv({ cls: 'tt-note-actions' });
+			const edit = actions.createEl('button', { text: 'Edit' });
+			const close = actions.createEl('button', { text: 'Close' });
+			edit.onclick = () => {
+				this.noteOpen = { taskId: task.id, mode: 'edit' };
+				this.focusNote = true;
+				void this.render();
+			};
+			close.onclick = () => {
+				this.noteOpen = null;
+				void this.render();
+			};
+			return;
+		}
+
+		// Editing: plain text box
+		const ta = box.createEl('textarea', {
+			cls: 'tt-note-input',
+			attr: { rows: '4', placeholder: 'Write a note… (Markdown works)' },
+		});
+		ta.value = this.noteDraftText ?? text;
+		ta.addEventListener('input', () => {
+			this.noteDraftText = ta.value;
+		});
+
+		const save = async () => {
+			const v = ta.value;
+			this.flushNote = null;
+			this.noteOpen = null;
+			await this.saveNoteText(task.id, date, v);
+			void this.render();
+		};
+		const cancel = () => {
+			this.flushNote = null;
+			this.noteDraftText = null;
+			this.noteOpen = null;
+			void this.render();
+		};
+
+		ta.onkeydown = (e) => {
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				cancel();
+			} else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+				e.preventDefault();
+				void save();
+			}
+		};
+
+		// leaving the note any other way (another day, a picker, clicking outside) saves it
+		this.flushNote = () => this.saveNoteText(task.id, date, ta.value);
+
+		const actions = box.createDiv({ cls: 'tt-note-actions' });
+		actions.createSpan({
+			cls: 'tt-note-hint',
+			text: 'Ctrl/Cmd+Enter to save',
+		});
+		const cancelBtn = actions.createEl('button', { text: 'Cancel' });
+		const saveBtn = actions.createEl('button', {
+			text: 'Save',
+			cls: 'mod-cta',
+		});
+		cancelBtn.onclick = cancel;
+		saveBtn.onclick = () => void save();
+
+		if (this.focusNote) {
+			this.focusNote = false;
+			ta.focus();
+			ta.setSelectionRange(ta.value.length, ta.value.length);
+			ta.scrollIntoView({ block: 'nearest' });
+		}
 	}
 
 	// ---------- positioning ----------
@@ -296,6 +542,7 @@ export class CalendarPopup {
 
 	async render() {
 		if (this.closed) return;
+		this.tips.hide();
 		const root = this.el;
 
 		// Month / year pickers replace the whole popup content
@@ -362,24 +609,21 @@ export class CalendarPopup {
 			void this.render();
 		};
 	}
-	drawFilter(root: HTMLElement) {
-		drawTaskFilter(this.plugin, root, this.filterState, () =>
-			this.render(),
-		);
-	}
 
 	openMonths() {
+		this.leaveNote();
 		this.pickerYear = this.month.year();
 		this.editingTaskId = null;
 		this.mode = 'months';
-		this.render();
+		void this.render();
 	}
 
 	openYears() {
+		this.leaveNote();
 		this.decadeStart = Math.floor(this.month.year() / 10) * 10;
 		this.editingTaskId = null;
 		this.mode = 'years';
-		this.render();
+		void this.render();
 	}
 
 	drawMonthPicker(root: HTMLElement) {
@@ -393,16 +637,16 @@ export class CalendarPopup {
 
 		prev.onclick = () => {
 			this.pickerYear -= 1;
-			this.render();
+			void this.render();
 		};
 		next.onclick = () => {
 			this.pickerYear += 1;
-			this.render();
+			void this.render();
 		};
 		title.onclick = () => {
 			this.decadeStart = Math.floor(this.pickerYear / 10) * 10;
 			this.mode = 'years';
-			this.render();
+			void this.render();
 		};
 
 		const grid = root.createDiv({ cls: 'tt-picker-grid' });
@@ -425,7 +669,7 @@ export class CalendarPopup {
 			cell.onclick = () => {
 				this.month = moment([this.pickerYear, m, 1]);
 				this.mode = 'days';
-				this.render();
+				void this.render();
 			};
 		}
 	}
@@ -441,11 +685,11 @@ export class CalendarPopup {
 
 		prev.onclick = () => {
 			this.decadeStart -= 10;
-			this.render();
+			void this.render();
 		};
 		next.onclick = () => {
 			this.decadeStart += 10;
-			this.render();
+			void this.render();
 		};
 
 		const grid = root.createDiv({ cls: 'tt-picker-grid' });
@@ -464,9 +708,15 @@ export class CalendarPopup {
 			cell.onclick = () => {
 				this.pickerYear = y;
 				this.mode = 'months';
-				this.render();
+				void this.render();
 			};
 		}
+	}
+
+	drawFilter(root: HTMLElement) {
+		drawTaskFilter(this.plugin, root, this.filterState, () => {
+			void this.render();
+		});
 	}
 
 	drawGrid(root: HTMLElement) {
@@ -474,7 +724,7 @@ export class CalendarPopup {
 		const start = this.plugin.settings.weekStartsOn;
 		const visible = this.plugin.visibleTasks();
 
-		// Exactly one task selected -> bubble heatmap instead of dots
+		// Exactly one task selected -> bubble heatmap instead of markers
 		const heatTask = visible.length === 1 ? visible[0] : undefined;
 		let max = 0;
 		if (heatTask) {
@@ -515,22 +765,50 @@ export class CalendarPopup {
 					bubble.style.backgroundColor = heatTask.color;
 				}
 				cell.createDiv({ cls: 'tt-daynum', text: String(d) });
+
+				// A short bar under the date means there is a note
+				const slot = cell.createDiv({ cls: 'tt-note-slot' });
+				if (this.getNote(date, heatTask.id) !== '') {
+					const bar = slot.createDiv({ cls: 'tt-note-bar' });
+					bar.style.backgroundColor = heatTask.color;
+				}
 			} else {
 				cell.createDiv({ cls: 'tt-daynum', text: String(d) });
 
-				// One small colored dot per selected task done that day (drafts included)
-				const dots = cell.createDiv({ cls: 'tt-dots' });
+				const items: {
+					color: string;
+					hasCount: boolean;
+					hasNote: boolean;
+				}[] = [];
 				for (const task of visible) {
-					if (this.getCount(date, task.id) > 0) {
-						const dot = dots.createSpan({ cls: 'tt-dot' });
-						dot.style.backgroundColor = task.color;
-					}
+					const hasCount = this.getCount(date, task.id) > 0; // drafts included
+					const hasNote = this.getNote(date, task.id) !== '';
+					if (hasCount || hasNote)
+						items.push({ color: task.color, hasCount, hasNote });
+				}
+
+				const marks = cell.createDiv({ cls: 'tt-marks' });
+				if (items.length > 2) marks.addClass('tt-marks-small');
+				const shown = items.length > 3 ? 2 : items.length;
+				for (const it of items.slice(0, shown)) {
+					drawMarker(marks, it.color, it.hasCount, it.hasNote);
+				}
+				if (items.length > 3) {
+					marks.createSpan({
+						cls: 'tt-marks-more',
+						text: `+${items.length - 2}`,
+					});
 				}
 			}
 
+			// Hover (desktop) or press-and-hold (touch) previews the notes on this day
+			const lines = this.noteLines(date, heatTask ? [heatTask] : visible);
+			if (lines.length > 0) this.tips.attach(cell, lines);
+
 			cell.onclick = () => {
+				this.leaveNote();
 				this.selected = date;
-				this.render();
+				void this.render();
 			};
 		}
 
@@ -624,7 +902,7 @@ export class CalendarPopup {
 						async () => {
 							await this.plugin.deleteTask(task.id);
 							this.editingTaskId = null;
-							this.render();
+							void this.render();
 						},
 					).open();
 				};
@@ -637,12 +915,12 @@ export class CalendarPopup {
 						color: pendingColor,
 					});
 					this.editingTaskId = null;
-					this.render();
+					void this.render();
 				};
 
 				save.onclick = commit;
 				input.onkeydown = (e) => {
-					if (e.key === 'Enter') commit();
+					if (e.key === 'Enter') void commit();
 				};
 				input.focus();
 				input.select();
@@ -656,9 +934,19 @@ export class CalendarPopup {
 			setIcon(edit, 'pencil');
 			edit.ariaLabel = 'Edit task';
 			edit.onclick = () => {
+				this.leaveNote();
 				this.editingTaskId = task.id;
-				this.render();
+				void this.render();
 			};
+
+			const hasNote = this.getNote(this.selected, task.id) !== '';
+			const noteBtn = row.createEl('button', {
+				cls: 'tt-icon-btn tt-note-btn',
+			});
+			if (hasNote) noteBtn.addClass('tt-note-on');
+			setIcon(noteBtn, 'sticky-note');
+			noteBtn.ariaLabel = hasNote ? 'View note' : 'Add note';
+			noteBtn.onclick = () => this.toggleNote(task.id);
 
 			const minus = row.createEl('button', { text: '−', cls: 'tt-step' });
 			const countEl = row.createSpan({
@@ -685,6 +973,9 @@ export class CalendarPopup {
 				},
 				{ passive: false },
 			);
+
+			// The note preview / viewer / editor sits right under the row
+			this.drawNote(panel, task);
 		}
 	}
 
@@ -702,12 +993,12 @@ export class CalendarPopup {
 			if (!name) return;
 			await this.plugin.addTask(name);
 			this.focusNewTask = true;
-			this.render();
+			void this.render();
 		};
 
-		btn.onclick = submit;
+		btn.onclick = () => void submit();
 		input.onkeydown = (e) => {
-			if (e.key === 'Enter') submit();
+			if (e.key === 'Enter') void submit();
 		};
 
 		if (this.focusNewTask) {
@@ -768,7 +1059,7 @@ class ConfirmDeleteModal extends Modal {
 
 		contentEl.createEl('h3', { text: `Delete "${this.taskName}"?` });
 		contentEl.createEl('p', {
-			text: 'This removes the task from your calendar. Your logged history stays in the TaskTracker files but will no longer be shown.',
+			text: 'This removes the task from your calendar. Your logged history stays in the data files but will no longer be shown.',
 		});
 
 		const label = contentEl.createEl('p');
