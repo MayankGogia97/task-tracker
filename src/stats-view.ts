@@ -436,6 +436,13 @@ export class StatsView extends ItemView {
 			void this.render();
 		};
 
+		const graphBtn = right.createEl('button', { cls: 'tt-refresh' });
+		setIcon(graphBtn, 'trending-up');
+		graphBtn.ariaLabel = 'Graph';
+		graphBtn.onclick = () => {
+			void this.plugin.openGraph();
+		};
+
 		this.drawToggle(right);
 
 		// Shared task filter

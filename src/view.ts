@@ -207,6 +207,7 @@ export class CalendarPopup {
 		if (this.el.contains(target)) return;
 		if (this.anchor && this.anchor.contains(target)) return;
 		if (target.closest?.('.modal-container')) return; // clicks inside the confirm dialog
+		if (target.closest?.('[data-tt-open-cal]')) return; // "open on calendar" buttons move the popup, not close it
 
 		// If you were typing a count, commit it before saving
 		const active = document.activeElement as HTMLElement | null;
@@ -939,7 +940,10 @@ export class CalendarPopup {
 			cls: 'tt-nav tt-head-btn',
 		});
 		setIcon(graphBtn, 'trending-up');
-		graphBtn.ariaLabel = 'Graph'; // does nothing yet
+		graphBtn.ariaLabel = 'Graph';
+		graphBtn.onclick = () => {
+			void this.plugin.openGraph(); // saves your drafts, closes this popup, opens the page
+		};
 
 		// Row 2: month with arrows
 		const row = header.createDiv({ cls: 'tt-month-row' });
@@ -970,6 +974,18 @@ export class CalendarPopup {
 		this.pickerYear = this.month.year();
 		this.editingTaskId = null;
 		this.mode = 'months';
+		void this.render();
+	}
+
+	// Moves an open popup to a day, in place: no closing, no rebuild, no flash
+	goTo(date: string) {
+		if (this.closed) return;
+		this.leaveNote(); // saves a note you were typing
+		this.editingTaskId = null;
+		this.filterState.open = false;
+		this.mode = 'days';
+		this.selected = date;
+		this.month = moment(date).startOf('month');
 		void this.render();
 	}
 

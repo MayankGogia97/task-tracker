@@ -359,3 +359,69 @@ export function lifetimeStats(
 		streaks: streaks(counts, today, weekStartsOn),
 	};
 }
+
+// ---------- buckets for the graph page ----------
+
+export type BucketUnit = 'day' | Unit;
+
+export function bucketStart(
+	date: string,
+	unit: BucketUnit,
+	weekStartsOn: number,
+): string {
+	return unit === 'day' ? date : periodOf(date, unit, weekStartsOn).start;
+}
+
+export function bucketEnd(
+	start: string,
+	unit: BucketUnit,
+	weekStartsOn: number,
+): string {
+	return unit === 'day' ? start : periodOf(start, unit, weekStartsOn).end;
+}
+
+// delta = -1 for the previous bucket, +1 for the next
+export function shiftBucket(
+	start: string,
+	unit: BucketUnit,
+	delta: number,
+	weekStartsOn: number,
+): string {
+	if (unit === 'day') return dateStr(dayNum(start) + delta);
+	return shiftPeriod(
+		periodOf(start, unit, weekStartsOn),
+		unit,
+		delta,
+		weekStartsOn,
+	).start;
+}
+
+// Every bucket start from `from` to `to`, inclusive
+export function bucketList(
+	from: string,
+	to: string,
+	unit: BucketUnit,
+	weekStartsOn: number,
+): string[] {
+	const out: string[] = [];
+	let cur = from;
+	while (cur <= to && out.length < 5000) {
+		out.push(cur);
+		cur = shiftBucket(cur, unit, 1, weekStartsOn);
+	}
+	return out;
+}
+
+// bucket start -> total, for one task's daily counts
+export function bucketTotals(
+	counts: Map<string, number>,
+	unit: BucketUnit,
+	weekStartsOn: number,
+): Map<string, number> {
+	const out = new Map<string, number>();
+	for (const [date, n] of counts) {
+		const k = bucketStart(date, unit, weekStartsOn);
+		out.set(k, (out.get(k) ?? 0) + n);
+	}
+	return out;
+}

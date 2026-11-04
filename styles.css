@@ -1417,3 +1417,157 @@
 	font-size: 0.9em;
 	color: var(--text-faint);
 }
+
+/* ----- graph page (tabs, filter-style controls and arrows reuse the stats page styles) ----- */
+.tt-toggle[data-v='bar'] .tt-toggle-thumb {
+	transform: translateX(calc(var(--w) + var(--gap)));
+}
+
+.tt-graph-page .tt-gr-controls {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+.tt-graph-page .tt-gr-select {
+	max-width: 160px;
+}
+
+/* the Normalize and Notes pills match the period tabs */
+.tt-gr-controls .tt-pill {
+	height: auto;
+	padding: 3px 14px;
+	font-size: 0.85em;
+	border-radius: 999px;
+	background: transparent;
+	box-shadow: none;
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+}
+
+.tt-gr-controls .tt-pill:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-gr-controls .tt-pill.tt-pill-on,
+.tt-gr-controls .tt-pill.tt-pill-on:hover {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: transparent;
+}
+
+/* legend = the shared task filter */
+.tt-gr-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 12px;
+}
+
+.tt-graph-page .tt-gr-chip,
+.tt-graph-page .tt-gr-chip:hover {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: auto;
+	padding: 2px 10px;
+	font-size: 0.85em;
+	border-radius: 999px;
+	background: transparent;
+	box-shadow: none;
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+}
+
+.tt-graph-page .tt-gr-chip.tt-gr-off {
+	opacity: 0.55;
+}
+
+.tt-gr-dot {
+	width: 8px;
+	height: 8px;
+}
+
+/* the chart */
+.tt-gr-wrap {
+	position: relative;
+}
+
+.tt-gr-chart {
+	width: 100%;
+}
+
+.tt-gr-svg {
+	display: block;
+	touch-action: pan-y; /* a finger can scrub sideways, and still scroll the page */
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.tt-gr-hit {
+	cursor: pointer;
+}
+
+.tt-gr-tip {
+	position: absolute;
+	z-index: 5;
+	min-width: 170px;
+	max-width: 280px;
+	padding: 8px 10px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	pointer-events: none;
+}
+
+.tt-gr-tip.tt-gr-tip-touch {
+	pointer-events: auto;
+}
+
+.tt-gr-tip-head {
+	margin-bottom: 4px;
+	font-weight: 600;
+}
+
+.tt-gr-tip-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.tt-gr-tip-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tt-gr-tip-val {
+	margin-left: 14px;
+	font-variant-numeric: tabular-nums;
+}
+
+.tt-gr-tip-notes {
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+}
+
+.tt-gr-tip-note-task {
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.tt-gr-tip-open {
+	width: 100%;
+	margin-top: 8px;
+}
+
+.tt-gr-hint {
+	margin-top: 8px;
+}

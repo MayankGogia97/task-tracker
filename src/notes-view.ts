@@ -311,6 +311,7 @@ export class NotesView extends ItemView {
 		const open = head.createEl('button', { cls: 'tt-np-btn' });
 		setIcon(open, 'calendar-days');
 		open.ariaLabel = 'Open on calendar';
+		open.setAttribute('data-tt-open-cal', ''); // keeps an already-open popup from closing
 		open.onclick = () => void this.plugin.openCalendarOn(e.note.date);
 
 		const isEditing =

@@ -13,6 +13,8 @@ export interface LogEntry {
 
 export type PopupSize = 'compact' | 'comfortable';
 export type StatsMode = 'all' | 'week' | 'month' | 'year';
+export type GraphUnit = 'day' | 'week' | 'month' | 'year';
+export type GraphType = 'line' | 'bar';
 
 export interface TrackerSettings {
 	tasks: Task[];
@@ -24,6 +26,12 @@ export interface TrackerSettings {
 	notesMode: StatsMode;
 	notesAnchor: string; // "" = follow today, otherwise a date inside the period on screen
 	notesSearch: string;
+	graphUnit: GraphUnit;
+	graphRanges: Record<GraphUnit, number>; // buckets shown per unit; 0 = all
+	graphAnchor: string; // "" = the window ends now, otherwise a date inside its last bucket
+	graphType: GraphType;
+	graphNormalize: boolean;
+	graphNotes: boolean;
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
@@ -36,6 +44,12 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	notesMode: 'all',
 	notesAnchor: '',
 	notesSearch: '',
+	graphUnit: 'week',
+	graphRanges: { day: 30, week: 12, month: 12, year: 0 },
+	graphAnchor: '',
+	graphType: 'line',
+	graphNormalize: false,
+	graphNotes: true,
 };
 
 export const COLORS = [

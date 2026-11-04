@@ -1,11 +1,18 @@
 import { Plugin, moment } from 'obsidian';
 import { dailyCounts, firstDate, lifetimeStats } from './stats';
-import { COLORS, DEFAULT_SETTINGS, Task, TrackerSettings } from './types';
+import {
+	COLORS,
+	DEFAULT_SETTINGS,
+	GraphUnit,
+	Task,
+	TrackerSettings,
+} from './types';
 import { LogStore } from './storage';
 import { CalendarPopup } from './view';
 import { TrackerSettingTab } from './settings';
 import { StatsView, VIEW_TYPE_STATS } from './stats-view';
 import { NotesView, VIEW_TYPE_NOTES } from './notes-view';
+import { GraphView, VIEW_TYPE_GRAPH } from './graph-view';
 
 export default class TaskTrackerPlugin extends Plugin {
 	settings!: TrackerSettings;
@@ -75,6 +82,16 @@ export default class TaskTrackerPlugin extends Plugin {
 			},
 		});
 
+		this.registerView(VIEW_TYPE_GRAPH, (leaf) => new GraphView(leaf, this));
+
+		this.addCommand({
+			id: 'open-graph',
+			name: 'Open graph',
+			callback: () => {
+				void this.openGraph();
+			},
+		});
+
 		this.addSettingTab(new TrackerSettingTab(this.app, this));
 	}
 
@@ -98,9 +115,14 @@ export default class TaskTrackerPlugin extends Plugin {
 		void this.createPopup().open();
 	}
 
-	// Opens the same ribbon popup on a given day (used by the notes page)
+	// Opens the ribbon popup on a given day (used by the notes and graph pages).
+	// If it's already open it moves in place, with no closing and no flashing.
 	async openCalendarOn(date: string) {
-		if (this.popup && !this.popup.closed) await this.popup.close(true);
+		const open = this.popup;
+		if (open && !open.closed) {
+			open.goTo(date);
+			return;
+		}
 		const popup = this.createPopup();
 		popup.selected = date;
 		popup.month = moment(date).startOf('month');
@@ -132,6 +154,20 @@ export default class TaskTrackerPlugin extends Plugin {
 		}
 		const leaf = this.app.workspace.getLeaf('tab');
 		await leaf.setViewState({ type: VIEW_TYPE_NOTES, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	async openGraph() {
+		// Save any unsaved counts first, like the stats page does
+		if (this.popup) await this.popup.close(true);
+
+		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_GRAPH)[0];
+		if (existing) {
+			await this.app.workspace.revealLeaf(existing);
+			return;
+		}
+		const leaf = this.app.workspace.getLeaf('tab');
+		await leaf.setViewState({ type: VIEW_TYPE_GRAPH, active: true });
 		await this.app.workspace.revealLeaf(leaf);
 	}
 
@@ -249,6 +285,29 @@ export default class TaskTrackerPlugin extends Plugin {
 			this.settings.notesAnchor = '';
 		if (typeof this.settings.notesSearch !== 'string')
 			this.settings.notesSearch = '';
+
+		const graphUnits: GraphUnit[] = ['day', 'week', 'month', 'year'];
+		if (!graphUnits.includes(this.settings.graphUnit))
+			this.settings.graphUnit = 'week';
+		const ranges = Object.assign(
+			{},
+			DEFAULT_SETTINGS.graphRanges,
+			this.settings.graphRanges,
+		);
+		for (const u of graphUnits) {
+			const v = ranges[u];
+			if (!Number.isInteger(v) || v < 0 || v > 2000)
+				ranges[u] = DEFAULT_SETTINGS.graphRanges[u];
+		}
+		this.settings.graphRanges = ranges;
+		if (typeof this.settings.graphAnchor !== 'string')
+			this.settings.graphAnchor = '';
+		if (!['line', 'bar'].includes(this.settings.graphType))
+			this.settings.graphType = 'line';
+		if (typeof this.settings.graphNormalize !== 'boolean')
+			this.settings.graphNormalize = false;
+		if (typeof this.settings.graphNotes !== 'boolean')
+			this.settings.graphNotes = true;
 	}
 
 	async saveSettings() {
