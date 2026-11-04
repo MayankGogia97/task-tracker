@@ -1,3 +1,5 @@
+import { getIconIds } from 'obsidian';
+
 // First meaningful line of a Markdown note, as plain text, for previews
 export function plainPreview(markdown: string, max = 80): string {
 	const line =
@@ -18,4 +20,16 @@ export function plainPreview(markdown: string, max = 80): string {
 		.trim();
 
 	return text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text;
+}
+
+// One icon for "all notes", used by the popup button and the Notes tab,
+// so the two always match. Older Obsidian versions may not have the notebook icon.
+let notesIcon: string | null = null;
+export function notesIconId(): string {
+	if (!notesIcon) {
+		notesIcon = getIconIds().includes('notebook-text')
+			? 'notebook-text'
+			: 'book-open';
+	}
+	return notesIcon;
 }

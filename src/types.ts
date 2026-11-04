@@ -16,11 +16,14 @@ export type StatsMode = 'all' | 'week' | 'month' | 'year';
 
 export interface TrackerSettings {
 	tasks: Task[];
-	weekStartsOn: number; // 0 = Sunday, 1 = Monday
-	hiddenTaskIds: string[]; // tasks deselected in the filter; empty = all shown
+	weekStartsOn: number;
+	hiddenTaskIds: string[];
 	statsView: 'grid' | 'table';
 	statsMode: StatsMode;
 	popupSize: PopupSize;
+	notesMode: StatsMode;
+	notesAnchor: string; // "" = follow today, otherwise a date inside the period on screen
+	notesSearch: string;
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
@@ -30,6 +33,9 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	statsView: 'grid',
 	statsMode: 'month',
 	popupSize: 'compact',
+	notesMode: 'all',
+	notesAnchor: '',
+	notesSearch: '',
 };
 
 export const COLORS = [

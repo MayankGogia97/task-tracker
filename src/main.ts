@@ -5,6 +5,7 @@ import { LogStore } from './storage';
 import { CalendarPopup } from './view';
 import { TrackerSettingTab } from './settings';
 import { StatsView, VIEW_TYPE_STATS } from './stats-view';
+import { NotesView, VIEW_TYPE_NOTES } from './notes-view';
 
 export default class TaskTrackerPlugin extends Plugin {
 	settings!: TrackerSettings;
@@ -64,6 +65,16 @@ export default class TaskTrackerPlugin extends Plugin {
 			},
 		});
 
+		this.registerView(VIEW_TYPE_NOTES, (leaf) => new NotesView(leaf, this));
+
+		this.addCommand({
+			id: 'open-notes',
+			name: 'Open notes',
+			callback: () => {
+				void this.openNotes();
+			},
+		});
+
 		this.addSettingTab(new TrackerSettingTab(this.app, this));
 	}
 
@@ -71,15 +82,29 @@ export default class TaskTrackerPlugin extends Plugin {
 		this.popup?.close();
 	}
 
+	createPopup(): CalendarPopup {
+		const popup = new CalendarPopup(this, this.ribbonEl, () => {
+			if (this.popup === popup) this.popup = null;
+		});
+		this.popup = popup;
+		return popup;
+	}
+
 	togglePopup() {
-		if (this.popup) {
-			this.popup.close(true);
+		if (this.popup && !this.popup.closed) {
+			void this.popup.close(true); // clicking the ribbon icon again saves, like clicking outside
 			return;
 		}
-		this.popup = new CalendarPopup(this, this.ribbonEl, () => {
-			this.popup = null;
-		});
-		this.popup.open();
+		void this.createPopup().open();
+	}
+
+	// Opens the same ribbon popup on a given day (used by the notes page)
+	async openCalendarOn(date: string) {
+		if (this.popup && !this.popup.closed) await this.popup.close(true);
+		const popup = this.createPopup();
+		popup.selected = date;
+		popup.month = moment(date).startOf('month');
+		await popup.open();
 	}
 
 	async openStats() {
@@ -93,6 +118,20 @@ export default class TaskTrackerPlugin extends Plugin {
 		}
 		const leaf = this.app.workspace.getLeaf('tab');
 		await leaf.setViewState({ type: VIEW_TYPE_STATS, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	async openNotes() {
+		// Save any unsaved counts first, like the stats page does
+		if (this.popup) await this.popup.close(true);
+
+		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTES)[0];
+		if (existing) {
+			await this.app.workspace.revealLeaf(existing);
+			return;
+		}
+		const leaf = this.app.workspace.getLeaf('tab');
+		await leaf.setViewState({ type: VIEW_TYPE_NOTES, active: true });
 		await this.app.workspace.revealLeaf(leaf);
 	}
 
@@ -201,6 +240,15 @@ export default class TaskTrackerPlugin extends Plugin {
 		for (const task of this.settings.tasks) {
 			task.color = task.color ?? '#4f8ef7';
 		}
+		if (
+			!['all', 'week', 'month', 'year'].includes(this.settings.notesMode)
+		) {
+			this.settings.notesMode = 'all';
+		}
+		if (typeof this.settings.notesAnchor !== 'string')
+			this.settings.notesAnchor = '';
+		if (typeof this.settings.notesSearch !== 'string')
+			this.settings.notesSearch = '';
 	}
 
 	async saveSettings() {

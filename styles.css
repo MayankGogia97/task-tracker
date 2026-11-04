@@ -1275,3 +1275,145 @@
 .is-mobile .tt-edge {
 	display: none;
 }
+
+/* ----- notes page (the tabs, filter and arrows reuse the stats page styles) ----- */
+.tt-notes-page .tt-np-search {
+	display: block;
+	width: 100%;
+	max-width: 420px;
+	margin: 0 0 12px;
+}
+
+.tt-np-list {
+	max-width: 760px;
+}
+
+.tt-np-month {
+	margin: 20px 0 6px;
+	padding-bottom: 4px;
+	font-size: 1.1em;
+	font-weight: 600;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tt-np-month:first-child {
+	margin-top: 0;
+}
+
+.tt-np-day {
+	margin: 12px 0 6px;
+	font-size: 0.8em;
+	color: var(--text-muted);
+}
+
+.tt-np-entry {
+	margin: 0 0 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	background: var(--background-primary);
+}
+
+.tt-np-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.tt-np-task {
+	flex: 1;
+	min-width: 0;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tt-notes-page .tt-np-btn,
+.tt-notes-page .tt-np-btn:hover {
+	width: 28px;
+	height: 28px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.tt-np-btn svg {
+	width: 16px;
+	height: 16px;
+}
+
+.tt-np-md {
+	cursor: text;
+}
+
+.tt-np-md > :first-child {
+	margin-top: 0;
+}
+
+.tt-np-md > :last-child {
+	margin-bottom: 0;
+}
+
+.tt-notes-page .tt-np-input {
+	width: 100%;
+	min-height: 110px;
+	resize: vertical;
+}
+
+.tt-np-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.tt-np-hint {
+	margin-right: auto;
+	font-size: 0.75em;
+	color: var(--text-faint);
+}
+
+.is-mobile .tt-np-hint {
+	display: none;
+}
+
+.tt-notes-page .tt-np-actions .tt-np-ib {
+	width: 32px;
+	height: 32px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+.tt-np-ib svg {
+	width: 16px;
+	height: 16px;
+}
+
+.tt-notes-page .tt-np-save,
+.tt-notes-page .tt-np-save:hover {
+	color: var(--text-accent);
+}
+
+.tt-notes-page .tt-np-cancel,
+.tt-notes-page .tt-np-cancel:hover {
+	color: var(--text-error);
+}
+
+.tt-np-empty {
+	padding: 12px 0;
+	font-size: 0.9em;
+	color: var(--text-faint);
+}

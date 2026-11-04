@@ -4,6 +4,7 @@ import { Note, LogEntry } from './types';
 const OLD_FOLDER = 'TaskTracker';
 const NEW_FOLDER_NAME = 'task-tracker-data';
 const MONTH_FILE = /^(\d{4}-\d{2})\.json$/;
+const NOTE_FILE = /^notes-(\d{4}-\d{2})\.json$/;
 
 export class LogStore {
 	app: App;
@@ -155,6 +156,26 @@ export class LogStore {
 			month,
 			rest.map((n) => ({ ...n })),
 		);
+	}
+
+	// All months that have a notes file, oldest first
+	async listNoteMonths(): Promise<string[]> {
+		const adapter = this.app.vault.adapter;
+		if (!(await adapter.exists(this.folder))) return [];
+		const listing = await adapter.list(this.folder);
+
+		const months: string[] = [];
+		for (const f of listing.files) {
+			const m = NOTE_FILE.exec(f.split('/').pop() ?? '');
+			if (m && m[1]) months.push(m[1]);
+		}
+		return months.sort();
+	}
+
+	async loadAllNotes(): Promise<Note[]> {
+		const months = await this.listNoteMonths();
+		const lists = await Promise.all(months.map((m) => this.loadNotes(m)));
+		return lists.flat();
 	}
 
 	// ---------- writing ----------

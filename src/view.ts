@@ -11,7 +11,7 @@ import {
 } from 'obsidian';
 import type TaskTrackerPlugin from './main';
 import { drawTaskFilter } from './filter';
-import { plainPreview } from './notes';
+import { notesIconId, plainPreview } from './notes';
 import { Tooltips } from './tooltip';
 import type { TipLine } from './tooltip';
 import { COLORS } from './types';
@@ -915,14 +915,16 @@ export class CalendarPopup {
 		const right = top.createDiv({ cls: 'tt-head-right' });
 		year.onclick = () => this.openYears();
 
-		// older Obsidian versions may not have the notebook icon
-		const notesIcon = getIconIds().includes('notebook-text')
-			? 'notebook-text'
-			: 'book-open';
-
 		const notesBtn = left.createEl('button', { cls: 'tt-nav tt-head-btn' });
-		setIcon(notesBtn, notesIcon);
-		notesBtn.ariaLabel = 'All notes'; // does nothing yet
+		setIcon(notesBtn, notesIconId());
+		notesBtn.ariaLabel = 'All notes';
+		notesBtn.onclick = () => {
+			void this.plugin.openNotes(); // saves your drafts, closes this popup, opens the page
+		};
+		notesBtn.ariaLabel = 'All notes';
+		notesBtn.onclick = () => {
+			void this.plugin.openNotes(); // saves your drafts, closes this popup, opens the page
+		};
 
 		const statsBtn = right.createEl('button', {
 			cls: 'tt-nav tt-head-btn',
