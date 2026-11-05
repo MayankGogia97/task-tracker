@@ -13,6 +13,7 @@ import { periodOf, shiftPeriod } from './stats';
 import type { Period, Unit } from './stats';
 import type { Note, StatsMode, Task } from './types';
 import { notesIconId } from './notes';
+import { bindSaveShortcut } from './keys';
 
 export const VIEW_TYPE_NOTES = 'frequency-calendar-notes';
 
@@ -30,6 +31,7 @@ export class NotesView extends ItemView {
 	mdComp: Component | null = null;
 	searchTimer: number | null = null;
 	list: HTMLElement | null = null;
+	popScope: (() => void) | null = null; // releases the Ctrl+Enter key scope of the open editor
 
 	// what the last render worked out, so searching can redraw only the list
 	all: Entry[] = [];
@@ -91,7 +93,13 @@ export class NotesView extends ItemView {
 		void this.render();
 	}
 
+	releaseScope() {
+		this.popScope?.();
+		this.popScope = null;
+	}
+
 	async render() {
+		this.releaseScope();
 		const id = ++this.renderId;
 		const notes = await this.plugin.store.loadAllNotes();
 		if (id !== this.renderId) return; // a newer render started while loading
@@ -383,6 +391,8 @@ export class NotesView extends ItemView {
 				void commit();
 			}
 		});
+		// Ctrl/Cmd+Enter saves and closes, even when Obsidian has its own hotkey for it
+		this.popScope = bindSaveShortcut(this.app, ta, () => void commit());
 
 		const actions = card.createDiv({ cls: 'tt-np-actions' });
 		actions.createSpan({

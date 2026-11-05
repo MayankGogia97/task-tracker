@@ -1571,3 +1571,25 @@
 .tt-gr-hint {
 	margin-top: 8px;
 }
+
+/* ----- graph animations and the smooth/straight toggle ----- */
+.tt-toggle[data-v='smooth'] .tt-toggle-thumb {
+	transform: translateX(calc(var(--w) + var(--gap)));
+}
+
+/* hidden for bar charts */
+.tt-gr-hidden {
+	display: none !important;
+}
+
+.tt-gr-chart {
+	position: relative;
+}
+
+/* the old chart that fades out on top of the new one */
+.tt-gr-old {
+	position: absolute;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+}

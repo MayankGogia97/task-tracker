@@ -308,6 +308,8 @@ export default class TaskTrackerPlugin extends Plugin {
 			this.settings.graphNormalize = false;
 		if (typeof this.settings.graphNotes !== 'boolean')
 			this.settings.graphNotes = true;
+		if (typeof this.settings.graphSmooth !== 'boolean')
+			this.settings.graphSmooth = true;
 	}
 
 	async saveSettings() {

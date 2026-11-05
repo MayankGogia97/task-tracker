@@ -24,6 +24,8 @@ export const VIEW_TYPE_GRAPH = 'frequency-calendar-graph';
 const EXPORT_FOLDER = 'Task Tracker exports'; // where Save as PNG / SVG puts files
 const MAX_BUCKETS = 800; // keeps "All time" readable and fast on long histories
 const BAR_LIMIT = 60; // beyond this many buckets bars would be hairlines, so lines are used
+const MORPH_MS = 380;
+const FADE_MS = 260;
 const PAD = { left: 40, right: 12, top: 14, bottom: 36 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -40,10 +42,17 @@ interface NoteHit {
 	text: string;
 }
 
+interface Tick {
+	v: number;
+	label: string;
+	alpha: number;
+}
+
 interface Series {
 	task: Task;
 	raw: (number | null)[]; // real counts; null = before the task existed
 	vals: (number | null)[]; // what gets drawn (raw, or 0-100 when normalized)
+	alpha: number; // 1 = fully visible; below 1 while a task fades in or out
 }
 
 interface Model {
@@ -51,7 +60,7 @@ interface Model {
 	buckets: string[]; // bucket start dates, oldest first
 	series: Series[];
 	top: number;
-	step: number;
+	ticks: Tick[];
 	normalize: boolean;
 	partial: boolean; // the last bucket is still in progress
 	notes: Map<number, NoteHit[]>; // by bucket index
@@ -62,6 +71,15 @@ interface Model {
 	all: boolean;
 	canBack: boolean;
 	canForward: boolean;
+}
+
+// Everything needed to draw the chart once. Animations blend two frames.
+interface Frame {
+	model: Model;
+	type: GraphType;
+	smooth: number; // 0 = straight segments, 1 = smooth curve, in between = a morph
+	w: number;
+	h: number;
 }
 
 interface Theme {
@@ -83,6 +101,22 @@ interface Layout {
 	n: number;
 }
 
+interface Pt {
+	x: number;
+	y: number;
+}
+
+interface Seg {
+	x0: number;
+	y0: number;
+	c1x: number;
+	c1y: number;
+	c2x: number;
+	c2y: number;
+	x1: number;
+	y1: number;
+}
+
 const FALLBACK_THEME: Theme = {
 	text: '#888888',
 	strong: '#222222',
@@ -93,6 +127,12 @@ const FALLBACK_THEME: Theme = {
 
 // ---------- small helpers ----------
 
+const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
+const chartHeight = (w: number) =>
+	Math.round(Math.min(380, Math.max(220, w * 0.46)));
+const reducedMotion = () =>
+	window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function niceScale(max: number): { top: number; step: number } {
 	if (max <= 4) return { top: Math.max(1, Math.ceil(max)), step: 1 };
 	const rough = max / 4;
@@ -101,6 +141,16 @@ function niceScale(max: number): { top: number; step: number } {
 	const mult = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
 	const step = mult * pow;
 	return { top: Math.ceil(max / step) * step, step };
+}
+
+function makeTicks(top: number, step: number, normalize: boolean): Tick[] {
+	const out: Tick[] = [];
+	const count = Math.round(top / step);
+	for (let k = 0; k <= count; k++) {
+		const v = k * step;
+		out.push({ v, label: normalize ? `${v}%` : String(v), alpha: 1 });
+	}
+	return out;
 }
 
 function shortLabel(start: string, unit: GraphUnit, first: boolean): string {
@@ -145,6 +195,188 @@ function barIcon(parent: HTMLElement) {
 	});
 }
 
+function zigzagIcon(parent: HTMLElement) {
+	iconSvg(parent).createSvg('polyline', {
+		attr: { points: '3 17 8 7 14 15 21 6' },
+	});
+}
+
+function waveIcon(parent: HTMLElement) {
+	iconSvg(parent).createSvg('path', {
+		attr: { d: 'M3 16C7 6 11 6 13 12S18 18 21 6' },
+	});
+}
+
+// ---------- curves ----------
+
+// Segments through the points, as cubic curves. smooth = 0 gives straight lines,
+// 1 gives a monotone curve (it never overshoots a data point), and anything between
+// is a blend, which is what the straight/smooth morph draws.
+function segments(pts: Pt[], smooth: number): Seg[] {
+	const n = pts.length;
+	const out: Seg[] = [];
+	if (n < 2) return out;
+
+	const d: number[] = [];
+	for (let i = 0; i < n - 1; i++) {
+		const a = pts[i];
+		const b = pts[i + 1];
+		d.push(a && b && b.x !== a.x ? (b.y - a.y) / (b.x - a.x) : 0);
+	}
+
+	// tangents: zero at turning points, so peaks and valleys stay exactly on the data
+	const m = new Array<number>(n).fill(0);
+	m[0] = d[0] ?? 0;
+	m[n - 1] = d[n - 2] ?? 0;
+	for (let i = 1; i < n - 1; i++) {
+		const a = d[i - 1] ?? 0;
+		const b = d[i] ?? 0;
+		m[i] = a * b <= 0 ? 0 : (a + b) / 2;
+	}
+	for (let i = 0; i < n - 1; i++) {
+		const di = d[i] ?? 0;
+		if (di === 0) {
+			m[i] = 0;
+			m[i + 1] = 0;
+			continue;
+		}
+		const a = (m[i] ?? 0) / di;
+		const b = (m[i + 1] ?? 0) / di;
+		const s = a * a + b * b;
+		if (s > 9) {
+			const t = 3 / Math.sqrt(s);
+			m[i] = t * a * di;
+			m[i + 1] = t * b * di;
+		}
+	}
+
+	for (let i = 0; i < n - 1; i++) {
+		const a = pts[i];
+		const b = pts[i + 1];
+		if (!a || !b) continue;
+		const dx = b.x - a.x;
+		const sy1 = a.y + (b.y - a.y) / 3; // straight
+		const sy2 = b.y - (b.y - a.y) / 3;
+		const my1 = a.y + ((m[i] ?? 0) * dx) / 3; // smooth
+		const my2 = b.y - ((m[i + 1] ?? 0) * dx) / 3;
+		out.push({
+			x0: a.x,
+			y0: a.y,
+			c1x: a.x + dx / 3,
+			c1y: lerp(sy1, my1, smooth),
+			c2x: b.x - dx / 3,
+			c2y: lerp(sy2, my2, smooth),
+			x1: b.x,
+			y1: b.y,
+		});
+	}
+	return out;
+}
+
+function pathOf(segs: Seg[]): string {
+	const f = (v: number) => v.toFixed(2);
+	let d = '';
+	segs.forEach((s, i) => {
+		if (i === 0) d += `M${f(s.x0)},${f(s.y0)}`;
+		d += ` C${f(s.c1x)},${f(s.c1y)} ${f(s.c2x)},${f(s.c2y)} ${f(s.x1)},${f(s.y1)}`;
+	});
+	return d;
+}
+
+// ---------- blending two frames (the morph) ----------
+
+function blendTicks(a: Tick[], b: Tick[], p: number): Tick[] {
+	const out = new Map<string, Tick>();
+	for (const t of a)
+		out.set(`${t.v}|${t.label}`, { ...t, alpha: t.alpha * (1 - p) });
+	for (const t of b) {
+		const key = `${t.v}|${t.label}`;
+		const ex = out.get(key);
+		if (ex) ex.alpha = ex.alpha + t.alpha * p;
+		else out.set(key, { ...t, alpha: t.alpha * p });
+	}
+	return [...out.values()];
+}
+
+// Same buckets: the points line up, so the chart can glide from one to the other
+function canMorph(a: Model, b: Model): boolean {
+	return (
+		a.unit === b.unit &&
+		a.buckets.length === b.buckets.length &&
+		a.buckets.every((v, i) => v === b.buckets[i])
+	);
+}
+
+function blend(a: Model, b: Model, p: number): Model {
+	const fa = new Map(a.series.map((s) => [s.task.id, s] as const));
+	const fb = new Map(b.series.map((s) => [s.task.id, s] as const));
+
+	const ids: string[] = b.series.map((s) => s.task.id);
+	for (const s of a.series) if (!fb.has(s.task.id)) ids.push(s.task.id);
+
+	const series: Series[] = [];
+	for (const id of ids) {
+		const x = fa.get(id);
+		const y = fb.get(id);
+		const base = y ?? x;
+		if (!base) continue;
+
+		const from = (x ?? base).vals;
+		const to = (y ?? base).vals;
+		const vals = to.map((v, i) => {
+			const u = from[i] ?? null;
+			if (v === null) return null;
+			if (u === null) return v;
+			return lerp(u, v, p);
+		});
+
+		series.push({
+			task: base.task,
+			raw: base.raw,
+			vals,
+			alpha: lerp(x?.alpha ?? 0, y?.alpha ?? 0, p),
+		});
+	}
+
+	return {
+		...b,
+		series,
+		top: lerp(a.top, b.top, p),
+		ticks: blendTicks(a.ticks, b.ticks, p),
+	};
+}
+
+// Nothing visible changed, so there's nothing to animate
+function sameFrame(a: Frame, b: Frame): boolean {
+	if (
+		a.type !== b.type ||
+		a.smooth !== b.smooth ||
+		a.w !== b.w ||
+		a.h !== b.h
+	)
+		return false;
+	const x = a.model;
+	const y = b.model;
+	if (x.top !== y.top || x.series.length !== y.series.length) return false;
+	if (
+		x.buckets.length !== y.buckets.length ||
+		x.buckets.some((v, i) => v !== y.buckets[i])
+	) {
+		return false;
+	}
+	return x.series.every((s, i) => {
+		const t = y.series[i];
+		return (
+			!!t &&
+			t.task.id === s.task.id &&
+			t.task.color === s.task.color &&
+			t.alpha === s.alpha &&
+			t.vals.length === s.vals.length &&
+			s.vals.every((v, j) => v === t.vals[j])
+		);
+	});
+}
+
 // ---------- the chart itself ----------
 
 // Draws the whole chart as an SVG. All colours are concrete values, so the same
@@ -156,6 +388,7 @@ function buildChart(
 	w: number,
 	baseH: number,
 	exp: { title: string } | null,
+	smooth: number,
 ): { svg: SVGSVGElement; lay: Layout; hover: SVGGElement } {
 	const n = m.buckets.length;
 
@@ -210,6 +443,7 @@ function buildChart(
 			size?: number;
 			fill?: string;
 			weight?: string;
+			opacity?: number;
 		} = {},
 	) => {
 		const t = svg.createSvg('text', {
@@ -221,6 +455,7 @@ function buildChart(
 				'font-family': theme.font,
 				'font-weight': o.weight ?? '400',
 				fill: o.fill ?? theme.text,
+				opacity: o.opacity ?? 1,
 			},
 		});
 		t.textContent = s;
@@ -250,11 +485,10 @@ function buildChart(
 		}
 	}
 
-	// grid and y axis
-	const ticks = Math.round(m.top / m.step);
-	for (let k = 0; k <= ticks; k++) {
-		const v = k * m.step;
-		const y = yOf(v);
+	// grid and y axis (ticks fade in and out while the scale changes)
+	for (const t of m.ticks) {
+		if (t.alpha < 0.02 || t.v > m.top + 1e-6) continue;
+		const y = yOf(t.v);
 		svg.createSvg('line', {
 			attr: {
 				x1: lay.left,
@@ -263,11 +497,10 @@ function buildChart(
 				y2: y,
 				stroke: theme.grid,
 				'stroke-width': 1,
+				opacity: t.alpha,
 			},
 		});
-		put(lay.left - 6, y + 4, m.normalize ? `${v}%` : String(v), {
-			anchor: 'end',
-		});
+		put(lay.left - 6, y + 4, t.label, { anchor: 'end', opacity: t.alpha });
 	}
 
 	// x axis labels, thinned out so they never overlap
@@ -280,20 +513,33 @@ function buildChart(
 		});
 	}
 
+	// bars share each bucket; a task that is fading in or out takes up less room
+	const group = band * 0.76;
+	const alphaSum = Math.max(
+		1,
+		m.series.reduce((acc, s) => acc + s.alpha, 0),
+	);
+	const bw = group / alphaSum;
+	const starts: number[] = [];
+	let acc = 0;
+	for (const s of m.series) {
+		starts.push(acc);
+		acc += s.alpha * bw;
+	}
+
 	// the data
-	const k = m.series.length;
 	m.series.forEach((s, si) => {
+		if (s.alpha < 0.02) return;
+
 		if (type === 'bar') {
-			const group = band * 0.76;
-			const bw = group / Math.max(1, k);
 			s.vals.forEach((v, i) => {
 				if (v === null || v <= 0) return;
 				const hgt = Math.max(2, (v / m.top) * plotH);
 				svg.createSvg('rect', {
 					attr: {
-						x: cx(i) - group / 2 + si * bw,
+						x: cx(i) - group / 2 + (starts[si] ?? 0),
 						y: top + plotH - hgt,
-						width: Math.max(1, bw - (bw > 6 ? 1 : 0)),
+						width: Math.max(0.5, s.alpha * bw - (bw > 6 ? 1 : 0)),
 						height: hgt,
 						rx: bw > 6 ? 2 : 0,
 						fill: s.task.color,
@@ -312,39 +558,46 @@ function buildChart(
 		if (!last) return;
 
 		// the unfinished last bucket is dashed
-		const dashLast = m.partial && last.i === n - 1 && pts.length > 1;
-		const solid = dashLast ? pts.slice(0, -1) : pts;
-		if (solid.length > 1) {
-			svg.createSvg('polyline', {
+		const segs = segments(pts, smooth);
+		const dashLast = m.partial && last.i === n - 1 && segs.length > 0;
+		const solid = dashLast ? segs.slice(0, -1) : segs;
+		if (solid.length > 0) {
+			svg.createSvg('path', {
 				attr: {
-					points: solid.map((p) => `${p.x},${p.y}`).join(' '),
+					d: pathOf(solid),
 					fill: 'none',
 					stroke: s.task.color,
 					'stroke-width': 2,
 					'stroke-linejoin': 'round',
 					'stroke-linecap': 'round',
+					opacity: s.alpha,
 				},
 			});
 		}
-		const prev = pts[pts.length - 2];
-		if (dashLast && prev) {
-			svg.createSvg('line', {
+		const tail = segs[segs.length - 1];
+		if (dashLast && tail) {
+			svg.createSvg('path', {
 				attr: {
-					x1: prev.x,
-					y1: prev.y,
-					x2: last.x,
-					y2: last.y,
+					d: pathOf([tail]),
+					fill: 'none',
 					stroke: s.task.color,
 					'stroke-width': 2,
 					'stroke-dasharray': '4 4',
 					'stroke-linecap': 'round',
+					opacity: s.alpha,
 				},
 			});
 		}
 		if (n <= 60 || pts.length === 1) {
 			for (const p of pts) {
 				svg.createSvg('circle', {
-					attr: { cx: p.x, cy: p.y, r: 3, fill: s.task.color },
+					attr: {
+						cx: p.x,
+						cy: p.y,
+						r: 3,
+						fill: s.task.color,
+						opacity: s.alpha,
+					},
 				});
 			}
 		}
@@ -356,15 +609,15 @@ function buildChart(
 		for (const h of hits)
 			if (!seen.some((t) => t.id === h.task.id)) seen.push(h.task);
 		const shown = seen.slice(0, 4);
-		const bw = 8;
+		const barW = 8;
 		const gap = 2;
-		const total = shown.length * bw + (shown.length - 1) * gap;
+		const total = shown.length * barW + (shown.length - 1) * gap;
 		shown.forEach((t, j) => {
 			svg.createSvg('rect', {
 				attr: {
-					x: cx(i) - total / 2 + j * (bw + gap),
+					x: cx(i) - total / 2 + j * (barW + gap),
 					y: top + plotH + 6,
-					width: bw,
+					width: barW,
 					height: 3,
 					rx: 1.5,
 					fill: t.color,
@@ -403,11 +656,15 @@ export class GraphView extends ItemView {
 	wrap: HTMLElement | null = null;
 	host: HTMLElement | null = null;
 	hint: HTMLElement | null = null;
+	smoothEl: HTMLElement | null = null;
 	chart: { lay: Layout; hover: SVGGElement } | null = null;
 	curType: GraphType = 'line';
 	theme: Theme = FALLBACK_THEME;
 	tipEl: HTMLElement | null = null;
 	hoverIdx = -1;
+
+	shown: Frame | null = null; // what's on screen right now (also mid-animation)
+	anim: number | null = null;
 
 	ro: ResizeObserver | null = null;
 	roTimer: number | null = null;
@@ -452,6 +709,7 @@ export class GraphView extends ItemView {
 	}
 
 	async onClose() {
+		this.cancelAnim();
 		this.ro?.disconnect();
 		if (this.roTimer !== null) window.clearTimeout(this.roTimer);
 		this.hideTip();
@@ -528,7 +786,7 @@ export class GraphView extends ItemView {
 						v === null ? null : max > 0 ? (v / max) * 100 : 0,
 					)
 				: raw;
-			return { task: p.task, raw, vals };
+			return { task: p.task, raw, vals, alpha: 1 };
 		});
 
 		let top = 100;
@@ -559,7 +817,7 @@ export class GraphView extends ItemView {
 			buckets,
 			series,
 			top,
-			step,
+			ticks: makeTicks(top, step, cfg.graphNormalize),
 			normalize: cfg.graphNormalize,
 			partial: endB === curB,
 			notes,
@@ -616,6 +874,10 @@ export class GraphView extends ItemView {
 		const model = this.buildModel();
 		this.model = model;
 
+		// what's on screen now, so the new chart can animate from it
+		const prev = this.shown;
+		this.cancelAnim();
+
 		const cfg = this.plugin.settings;
 		const unit = cfg.graphUnit;
 		const save = () => void this.plugin.saveSettings();
@@ -624,6 +886,7 @@ export class GraphView extends ItemView {
 		const scroll = root.scrollTop;
 		this.hideTip();
 		this.ro?.disconnect();
+		this.smoothEl = null;
 		root.empty();
 		root.addClass('tt-stats-page');
 		root.addClass('tt-graph-page');
@@ -668,6 +931,8 @@ export class GraphView extends ItemView {
 		};
 
 		this.drawTypeToggle(right);
+		if (model)
+			this.drawSmoothToggle(right, this.effectiveType(model) === 'line');
 
 		const norm = right.createEl('button', {
 			text: 'Normalize',
@@ -756,19 +1021,21 @@ export class GraphView extends ItemView {
 				root.createDiv({ cls: 'tt-hint tt-stats-note', text: label });
 			} else {
 				const nav = root.createDiv({ cls: 'tt-stats-nav' });
-				const prev = nav.createEl('button', { cls: 'tt-nav' });
-				setIcon(prev, 'chevron-left');
-				prev.ariaLabel = 'Earlier';
+				const prevBtn = nav.createEl('button', { cls: 'tt-nav' });
+				setIcon(prevBtn, 'chevron-left');
+				prevBtn.ariaLabel = 'Earlier';
 				const mid = nav.createDiv({ cls: 'tt-stats-mid' });
 				mid.createDiv({ cls: 'tt-stats-period', text: label });
-				const next = nav.createEl('button', { cls: 'tt-nav' });
-				setIcon(next, 'chevron-right');
-				next.ariaLabel = 'Later';
+				const nextBtn = nav.createEl('button', { cls: 'tt-nav' });
+				setIcon(nextBtn, 'chevron-right');
+				nextBtn.ariaLabel = 'Later';
 
-				if (model.canBack) prev.onclick = () => this.slide(model, -1);
-				else prev.addClass('tt-nav-off');
-				if (model.canForward) next.onclick = () => this.slide(model, 1);
-				else next.addClass('tt-nav-off');
+				if (model.canBack)
+					prevBtn.onclick = () => this.slide(model, -1);
+				else prevBtn.addClass('tt-nav-off');
+				if (model.canForward)
+					nextBtn.onclick = () => this.slide(model, 1);
+				else nextBtn.addClass('tt-nav-off');
 			}
 		}
 
@@ -776,7 +1043,7 @@ export class GraphView extends ItemView {
 		this.host = this.wrap.createDiv({ cls: 'tt-gr-chart' });
 		this.hint = root.createDiv({ cls: 'tt-hint tt-gr-hint' });
 
-		this.drawChart();
+		this.drawChart(prev);
 		this.drawHint();
 
 		// redraw the chart when the page is resized
@@ -824,27 +1091,102 @@ export class GraphView extends ItemView {
 
 		const choose = (v: GraphType) => {
 			if (cfg.graphType === v) return;
+			const prev = this.shown;
 			cfg.graphType = v; // remembered
 			void this.plugin.saveSettings();
 			tg.dataset.v = v; // the highlight slides
 			bLine.toggleClass('on', v === 'line');
 			bBar.toggleClass('on', v === 'bar');
-			this.drawChart();
+			this.drawChart(prev); // cross-fades between the two kinds of chart
 			this.drawHint();
 		};
 		bLine.onclick = () => choose('line');
 		bBar.onclick = () => choose('bar');
 	}
 
-	drawChart() {
+	// Straight segments or a smooth curve. Hidden for bar charts.
+	drawSmoothToggle(parent: HTMLElement, visible: boolean) {
+		const cfg = this.plugin.settings;
+		const tg = parent.createDiv({ cls: 'tt-toggle' });
+		tg.dataset.v = cfg.graphSmooth ? 'smooth' : 'straight';
+		tg.createSpan({ cls: 'tt-toggle-thumb' });
+		if (!visible) tg.addClass('tt-gr-hidden');
+
+		const bStraight = tg.createEl('button', { cls: 'tt-toggle-btn' });
+		const bSmooth = tg.createEl('button', { cls: 'tt-toggle-btn' });
+		zigzagIcon(bStraight);
+		waveIcon(bSmooth);
+		bStraight.ariaLabel = 'Straight lines';
+		bSmooth.ariaLabel = 'Smooth curve';
+		bStraight.toggleClass('on', !cfg.graphSmooth);
+		bSmooth.toggleClass('on', cfg.graphSmooth);
+
+		const choose = (smooth: boolean) => {
+			if (cfg.graphSmooth === smooth) return;
+			const prev = this.shown;
+			cfg.graphSmooth = smooth; // remembered
+			void this.plugin.saveSettings();
+			tg.dataset.v = smooth ? 'smooth' : 'straight'; // the highlight slides
+			bStraight.toggleClass('on', !smooth);
+			bSmooth.toggleClass('on', smooth);
+			this.drawChart(prev); // the line morphs between the two shapes
+		};
+		bStraight.onclick = () => choose(false);
+		bSmooth.onclick = () => choose(true);
+
+		this.smoothEl = tg;
+	}
+
+	syncSmooth() {
+		this.smoothEl?.toggleClass(
+			'tt-gr-hidden',
+			!this.model || this.curType !== 'line',
+		);
+	}
+
+	// ---------- drawing and animating the chart ----------
+
+	cancelAnim() {
+		if (this.anim !== null) {
+			window.cancelAnimationFrame(this.anim);
+			this.anim = null;
+		}
+	}
+
+	// Draws one frame into the page. A final frame also gets hover and click handling.
+	paint(frame: Frame, final: boolean) {
 		const host = this.host;
 		if (!host) return;
+		host.empty();
+		const { svg, lay, hover } = buildChart(
+			frame.model,
+			frame.type,
+			this.theme,
+			frame.w,
+			frame.h,
+			null,
+			frame.smooth,
+		);
+		svg.classList.add('tt-gr-svg');
+		host.appendChild(svg);
+		this.chart = { lay, hover };
+		this.shown = frame;
+		if (final) this.attachChartEvents(svg, lay);
+	}
+
+	// `prev` is what was on screen before; when it differs, the change is animated
+	drawChart(prev: Frame | null = null) {
+		const host = this.host;
+		if (!host) return;
+		this.cancelAnim();
 		this.hideTip();
 		host.empty();
 		this.chart = null;
 
 		const model = this.model;
 		if (!model) {
+			this.shown = null;
+			this.syncSmooth();
 			host.createDiv({
 				cls: 'tt-np-empty',
 				text:
@@ -855,27 +1197,108 @@ export class GraphView extends ItemView {
 			return;
 		}
 
+		const type = this.effectiveType(model);
+		this.curType = type;
+		this.syncSmooth();
+
 		const w = Math.floor(host.clientWidth);
 		if (w < 120) return; // not visible yet; the resize observer will call this again
 		this.lastW = w;
 
-		const type = this.effectiveType(model);
-		const h = Math.round(Math.min(380, Math.max(220, w * 0.46)));
 		this.theme = this.readTheme();
-		this.curType = type;
-
-		const { svg, lay, hover } = buildChart(
+		const to: Frame = {
 			model,
 			type,
-			this.theme,
+			smooth: this.plugin.settings.graphSmooth ? 1 : 0,
 			w,
-			h,
+			h: chartHeight(w),
+		};
+
+		const canAnimate =
+			prev && !reducedMotion() && prev.w === to.w && prev.h === to.h;
+		if (prev && canAnimate && !sameFrame(prev, to)) {
+			if (prev.type === to.type && canMorph(prev.model, to.model)) {
+				this.paint(prev, false); // start exactly where the old chart was
+				this.morph(prev, to);
+				return;
+			}
+			this.paint(to, true);
+			this.fadeFrom(prev); // different points: cross-fade instead
+			return;
+		}
+
+		this.paint(to, true);
+	}
+
+	// Glides from one frame to the other
+	morph(from: Frame, to: Frame) {
+		const host = this.host;
+		const t0 = performance.now();
+
+		const step = (now: number) => {
+			if (!host || !host.isConnected || host !== this.host) {
+				this.anim = null;
+				return;
+			}
+			const raw = Math.max(0, Math.min(1, (now - t0) / MORPH_MS));
+			if (raw >= 1) {
+				this.anim = null;
+				this.paint(to, true);
+				return;
+			}
+			const p =
+				raw < 0.5
+					? 4 * raw * raw * raw
+					: 1 - Math.pow(-2 * raw + 2, 3) / 2; // ease in-out
+			this.paint(
+				{
+					model: blend(from.model, to.model, p),
+					type: to.type,
+					smooth: lerp(from.smooth, to.smooth, p),
+					w: to.w,
+					h: to.h,
+				},
+				false,
+			);
+			this.anim = window.requestAnimationFrame(step);
+		};
+		this.anim = window.requestAnimationFrame(step);
+	}
+
+	// The old chart fades out on top of the new one
+	fadeFrom(prev: Frame) {
+		const host = this.host;
+		if (!host) return;
+		const cur = host.querySelector<SVGSVGElement>('svg.tt-gr-svg');
+		const old = buildChart(
+			prev.model,
+			prev.type,
+			this.theme,
+			prev.w,
+			prev.h,
 			null,
-		);
-		svg.classList.add('tt-gr-svg');
-		host.appendChild(svg);
-		this.chart = { lay, hover };
-		this.attachChartEvents(svg, lay);
+			prev.smooth,
+		).svg;
+		old.classList.add('tt-gr-old');
+
+		if (cur) cur.style.opacity = '0';
+		host.appendChild(old);
+		void host.offsetWidth; // lets the browser draw the starting state first
+
+		const fade = `opacity ${FADE_MS / 1000}s ease`;
+		old.style.transition = fade;
+		old.style.opacity = '0';
+		if (cur) {
+			cur.style.transition = fade;
+			cur.style.opacity = '1';
+		}
+		window.setTimeout(() => {
+			old.remove();
+			if (cur) {
+				cur.style.transition = '';
+				cur.style.opacity = '';
+			}
+		}, FADE_MS + 40);
 	}
 
 	drawHint() {
@@ -1111,7 +1534,8 @@ export class GraphView extends ItemView {
 			(m.normalize ? ' (each task scaled to its own max)' : '') +
 			` · ${this.rangeLabel(m)}`;
 		const wPx = 960;
-		const { svg } = buildChart(m, type, theme, wPx, 420, { title });
+		const smooth = this.plugin.settings.graphSmooth ? 1 : 0;
+		const { svg } = buildChart(m, type, theme, wPx, 420, { title }, smooth);
 		const hPx = Number(svg.getAttribute('height'));
 		const xml = new XMLSerializer().serializeToString(svg);
 

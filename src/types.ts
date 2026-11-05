@@ -32,6 +32,7 @@ export interface TrackerSettings {
 	graphType: GraphType;
 	graphNormalize: boolean;
 	graphNotes: boolean;
+	graphSmooth: boolean;
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
@@ -50,6 +51,7 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	graphType: 'line',
 	graphNormalize: false,
 	graphNotes: true,
+	graphSmooth: false,
 };
 
 export const COLORS = [

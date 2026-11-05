@@ -17,6 +17,7 @@ import type { TipLine } from './tooltip';
 import { COLORS } from './types';
 import type { Task } from './types';
 import { loadSize, saveSize } from './size';
+import { bindSaveShortcut } from './keys';
 
 interface Change {
 	taskId: string;
@@ -119,6 +120,7 @@ export class CalendarPopup {
 	previewComp: Component | null = null; // lifetime of the Markdown currently in it
 	previewTimer: number | null = null;
 	previewSeq = 0; // makes sure an older render can't overwrite a newer one
+	popScope: (() => void) | null = null; // releases the Ctrl+Enter key scope of the open note editor
 	body: HTMLElement; // everything that gets redrawn; the edge handles live outside it
 	customW: number | null = null;
 	customH: number | null = null;
@@ -191,6 +193,7 @@ export class CalendarPopup {
 		document.removeEventListener('keydown', this.onKey, true);
 		this.tips.hide();
 		this.hidePreview();
+		this.releaseScope();
 		this.component.unload();
 		this.el.remove();
 
@@ -449,6 +452,11 @@ export class CalendarPopup {
 		}
 	}
 
+	releaseScope() {
+		this.popScope?.();
+		this.popScope = null;
+	}
+
 	// Wires a note text box to the floating preview
 	attachLivePreview(ta: HTMLTextAreaElement) {
 		ta.addEventListener('input', () => {
@@ -649,7 +657,10 @@ export class CalendarPopup {
 		});
 		this.attachLivePreview(ta);
 
+		let saving = false;
 		const save = async () => {
+			if (saving) return; // the shortcut and the key handler can both fire
+			saving = true;
 			const v = ta.value;
 			this.flushNote = null;
 			this.noteOpen = null;
@@ -672,6 +683,13 @@ export class CalendarPopup {
 				void save();
 			}
 		};
+
+		// Ctrl/Cmd+Enter saves and closes, even when Obsidian has its own hotkey for it
+		this.popScope = bindSaveShortcut(
+			this.plugin.app,
+			ta,
+			() => void save(),
+		);
 
 		// leaving the note any other way (another day, a picker, clicking outside) saves it
 		this.flushNote = () => this.saveNoteText(task.id, date, ta.value);
@@ -857,6 +875,7 @@ export class CalendarPopup {
 		if (this.closed) return;
 		this.tips.hide();
 		this.hidePreview();
+		this.releaseScope();
 		const root = this.body;
 
 		// Month / year pickers replace the whole popup content
