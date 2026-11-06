@@ -137,11 +137,6 @@
 	font-weight: 700;
 }
 
-.tt-day.tt-selected {
-	border-color: var(--interactive-accent);
-	background: var(--background-modifier-hover);
-}
-
 .tt-daynum {
 	font-size: 0.8em;
 	line-height: 1;
@@ -621,8 +616,7 @@
 }
 
 /* arrows and stats button share one size */
-.tt-header .tt-nav,
-.tt-header .tt-stats-btn {
+.tt-header .tt-nav {
 	width: 28px;
 	height: 28px;
 	min-width: 0;
@@ -633,8 +627,7 @@
 	line-height: 1;
 }
 
-.tt-header .tt-nav svg,
-.tt-header .tt-stats-btn svg {
+.tt-header .tt-nav svg {
 	width: 16px;
 	height: 16px;
 }
@@ -977,14 +970,12 @@
 }
 
 /* header: arrows and stats button */
-.tt-popup .tt-header .tt-nav,
-.tt-popup .tt-header .tt-stats-btn {
+.tt-popup .tt-header .tt-nav {
 	width: calc(28px * var(--tt-u));
 	height: calc(28px * var(--tt-u));
 }
 
-.tt-popup .tt-header .tt-nav svg,
-.tt-popup .tt-header .tt-stats-btn svg {
+.tt-popup .tt-header .tt-nav svg {
 	width: calc(16px * var(--tt-u));
 	height: calc(16px * var(--tt-u));
 }

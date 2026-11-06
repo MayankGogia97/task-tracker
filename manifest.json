@@ -1,7 +1,7 @@
 {
 	"id": "task-tracker-stats",
 	"name": "Task Tracker",
-	"version": "2.0.0",
+	"version": "2.0.1",
 	"minAppVersion": "1.4.0",
 	"description": "Track how often you do tasks, on a calendar.",
 	"author": "Mayank Gogia",

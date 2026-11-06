@@ -10,7 +10,8 @@
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
 		"lint": "eslint .",
 		"deploy:test": "npm run build && node deploy.mjs test",
-		"deploy:main": "npm run build && node deploy.mjs main"
+		"deploy:main": "npm run build && node deploy.mjs main",
+		"unused-css": "node find-unused-css.mjs"
 	},
 	"keywords": [],
 	"license": "0-BSD",

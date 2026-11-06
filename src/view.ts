@@ -6,7 +6,6 @@ import {
 	Platform,
 	moment,
 	setIcon,
-	getIconIds,
 	Notice,
 } from 'obsidian';
 import type TaskTrackerPlugin from './main';

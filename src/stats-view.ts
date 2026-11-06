@@ -1,4 +1,4 @@
-import { ItemView, Notice, WorkspaceLeaf, moment, setIcon } from 'obsidian';
+import { ItemView, WorkspaceLeaf, moment, setIcon } from 'obsidian';
 import type TaskTrackerPlugin from './main';
 import { drawTaskFilter, FilterState } from './filter';
 import { Task } from './types';
@@ -17,6 +17,8 @@ import {
 	periodStats,
 	shiftPeriod,
 } from './stats';
+import { Tooltips } from './tooltip';
+import type { TipLine } from './tooltip';
 
 export const VIEW_TYPE_STATS = 'frequency-calendar-stats';
 
@@ -112,8 +114,7 @@ export class StatsView extends ItemView {
 	body!: HTMLElement;
 	renderId = 0;
 	spinNext = false; // set by the refresh button, so the icon spins once after redrawing
-	tip: HTMLElement | null = null;
-	tipTimer: number | null = null;
+	tips = new Tooltips();
 
 	constructor(leaf: WorkspaceLeaf, plugin: TaskTrackerPlugin) {
 		super(leaf);
@@ -313,82 +314,18 @@ export class StatsView extends ItemView {
 	}
 
 	// Hover (desktop) shows a themed tooltip; press-and-hold (touch) shows a notice
+	// Hover (desktop) or press-and-hold (touch) shows the lines, using the shared tooltip
 	attachHint(el: HTMLElement, lines: string[]) {
-		el.addClass('tt-has-hint');
+		const tip: TipLine[] = lines.map((text) => ({
+			text,
+			head: /^(Longest|Current|Exact):/.test(text),
+		}));
 		el.setAttribute('aria-description', lines.join('. ')); // read by screen readers, no popup
-
-		let pressTimer: number | null = null;
-		const cancelPress = () => {
-			if (pressTimer !== null) {
-				window.clearTimeout(pressTimer);
-				pressTimer = null;
-			}
-		};
-
-		// Desktop: short delay so the tooltip doesn't flash while the mouse passes over
-		el.addEventListener('pointerenter', (e: PointerEvent) => {
-			if (e.pointerType !== 'mouse') return;
-			this.hideTip();
-			this.tipTimer = window.setTimeout(
-				() => this.showTip(el, lines),
-				250,
-			);
-		});
-		el.addEventListener('pointerleave', () => {
-			cancelPress();
-			this.hideTip();
-		});
-
-		// Touch: 0.5 s press
-		el.addEventListener('pointerdown', (e: PointerEvent) => {
-			if (e.pointerType === 'mouse') {
-				this.hideTip();
-				return;
-			}
-			cancelPress();
-			pressTimer = window.setTimeout(() => {
-				pressTimer = null;
-				const frag = document.createDocumentFragment();
-				for (const l of lines) frag.appendChild(createDiv({ text: l }));
-				new Notice(frag, 8000);
-			}, 500);
-		});
-		el.addEventListener('pointerup', cancelPress);
-		el.addEventListener('pointercancel', cancelPress); // scrolling cancels the press
-		el.addEventListener('contextmenu', (e) => e.preventDefault()); // Android long-press menu
-	}
-
-	showTip(el: HTMLElement, lines: string[]) {
-		this.hideTip();
-		const tip = document.body.createDiv({ cls: 'tt-tooltip' });
-		for (const l of lines) {
-			tip.createDiv({
-				text: l,
-				cls: /^(Longest|Current|Exact):/.test(l)
-					? 'tt-tooltip-head'
-					: 'tt-tooltip-line',
-			});
-		}
-
-		// Under the tile, or above it if there's no room; kept inside the window
-		const r = el.getBoundingClientRect();
-		const w = tip.offsetWidth;
-		const h = tip.offsetHeight;
-		let top = r.bottom + 6;
-		if (top + h > window.innerHeight - 8) top = r.top - h - 6;
-		const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-		tip.style.left = `${left}px`;
-		tip.style.top = `${Math.max(8, top)}px`;
-		this.tip = tip;
+		this.tips.attach(el, tip);
 	}
 
 	hideTip() {
-		if (this.tipTimer !== null) {
-			window.clearTimeout(this.tipTimer);
-			this.tipTimer = null;
-		}
-		this.tip?.remove();
-		this.tip = null;
+		this.tips.hide();
 	}
 
 	// ---------- drawing ----------
@@ -616,10 +553,10 @@ export class StatsView extends ItemView {
 				cls: 'tt-chip tt-chip-more',
 				text: `+${items.length - cap} more`,
 			});
-			more.title = items
-				.slice(cap)
-				.map((i) => i.text)
-				.join(', ');
+			this.tips.attach(
+				more,
+				items.slice(cap).map((i) => ({ text: i.text })),
+			);
 		}
 	}
 
@@ -688,7 +625,10 @@ export class StatsView extends ItemView {
 				if (t.sub) td.createDiv({ cls: 'tt-tile-d', text: t.sub });
 				if (t.ties) {
 					this.drawChips(td, t.ties, TABLE_CHIPS);
-					td.title = t.ties.map((x) => x.text).join(', '); // full list on hover
+					this.tips.attach(
+						td,
+						t.ties.map((x) => ({ text: x.text })),
+					); // full list on hover
 				}
 				if (t.hint) this.attachHint(td, t.hint);
 			}

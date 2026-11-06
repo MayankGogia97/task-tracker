@@ -1,5 +1,5 @@
 import { Plugin, moment } from 'obsidian';
-import { dailyCounts, firstDate, lifetimeStats } from './stats';
+import { dailyCounts, firstDate } from './stats';
 import {
 	COLORS,
 	DEFAULT_SETTINGS,
@@ -38,29 +38,6 @@ export default class TaskTrackerPlugin extends Plugin {
 			id: 'open-task-tracker',
 			name: 'Open Task Tracker',
 			callback: () => this.togglePopup(),
-		});
-
-		this.addCommand({
-			id: 'debug-stats',
-			name: 'Debug: log stats to console',
-			callback: async () => {
-				this.store.clearCache();
-				const entries = await this.store.loadAll();
-				const today = moment().format('YYYY-MM-DD');
-				for (const task of this.settings.tasks) {
-					const counts = dailyCounts(entries, task.id);
-					console.log(
-						task.name,
-						task.createdAt,
-						lifetimeStats(
-							counts,
-							task.createdAt,
-							today,
-							this.settings.weekStartsOn,
-						),
-					);
-				}
-			},
 		});
 
 		this.registerView(VIEW_TYPE_STATS, (leaf) => new StatsView(leaf, this));
