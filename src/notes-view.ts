@@ -31,6 +31,7 @@ export class NotesView extends ItemView {
 	mdComp: Component | null = null;
 	searchTimer: number | null = null;
 	list: HTMLElement | null = null;
+	focusKey: string | null = null; // a note to scroll to and highlight after the next draw
 	popScope: (() => void) | null = null; // releases the Ctrl+Enter key scope of the open editor
 
 	// what the last render worked out, so searching can redraw only the list
@@ -66,7 +67,45 @@ export class NotesView extends ItemView {
 				}
 			}),
 		);
+		const pending = this.plugin.pendingNote; // the graph asked for a note before this page existed
+		if (pending) {
+			this.plugin.pendingNote = null;
+			this.prepareFocus(pending.taskId, pending.date);
+		}
 		await this.render();
+	}
+
+	// Makes sure the note can be seen: the period must contain it and no search may hide it
+	prepareFocus(taskId: string, date: string) {
+		const cfg = this.plugin.settings;
+		const today = moment().format('YYYY-MM-DD');
+		cfg.notesSearch = '';
+		if (cfg.notesMode !== 'all') {
+			const p = periodOf(date, cfg.notesMode as Unit, cfg.weekStartsOn);
+			cfg.notesAnchor = p.start <= today && today <= p.end ? '' : date;
+		}
+		void this.plugin.saveSettings();
+		this.focusKey = `${taskId}|${date}`;
+	}
+
+	// Called when something else (the graph) wants one note on screen
+	focus(taskId: string, date: string) {
+		this.prepareFocus(taskId, date);
+		void this.render();
+	}
+
+	// Scrolls to the note and highlights it briefly
+	revealFocus() {
+		const key = this.focusKey;
+		this.focusKey = null;
+		if (!key || !this.list) return;
+		const el = this.list.querySelector<HTMLElement>(
+			`[data-key="${CSS.escape(key)}"]`,
+		);
+		if (!el) return;
+		el.scrollIntoView({ block: 'center' });
+		el.addClass('tt-np-flash');
+		window.setTimeout(() => el.removeClass('tt-np-flash'), 1800);
 	}
 
 	async onClose() {
@@ -237,6 +276,7 @@ export class NotesView extends ItemView {
 		this.list = root.createDiv({ cls: 'tt-np-list' });
 		this.drawList();
 		root.scrollTop = scroll;
+		this.revealFocus();
 	}
 
 	// The notes themselves, newest first, grouped by month and day
@@ -310,6 +350,7 @@ export class NotesView extends ItemView {
 
 	drawEntry(parent: HTMLElement, e: Entry, comp: Component) {
 		const card = parent.createDiv({ cls: 'tt-np-entry' });
+		card.setAttribute('data-key', `${e.task.id}|${e.note.date}`);
 
 		const head = card.createDiv({ cls: 'tt-np-head' });
 		const dot = head.createSpan({ cls: 'tt-dot' });

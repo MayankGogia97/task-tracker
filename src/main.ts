@@ -18,6 +18,7 @@ export default class TaskTrackerPlugin extends Plugin {
 	settings!: TrackerSettings;
 	store!: LogStore;
 	popup: CalendarPopup | null = null;
+	pendingNote: { taskId: string; date: string } | null = null; // a note the Notes page should show when it opens
 	ribbonEl: HTMLElement | null = null;
 
 	async onload() {
@@ -152,6 +153,28 @@ export default class TaskTrackerPlugin extends Plugin {
 			await this.app.workspace.revealLeaf(existing);
 			return;
 		}
+		const leaf = this.app.workspace.getLeaf('tab');
+		await leaf.setViewState({ type: VIEW_TYPE_NOTES, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	// Opens the Notes page with one note in view (used by the graph's note markers)
+	async openNote(taskId: string, date: string) {
+		if (this.popup) await this.popup.close(true);
+
+		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTES)[0];
+		if (existing) {
+			await this.app.workspace.revealLeaf(existing);
+			const view = existing.view;
+			if (view instanceof NotesView) {
+				view.focus(taskId, date);
+				return;
+			}
+			this.pendingNote = { taskId, date }; // the view isn't loaded yet; it picks this up when it opens
+			return;
+		}
+
+		this.pendingNote = { taskId, date };
 		const leaf = this.app.workspace.getLeaf('tab');
 		await leaf.setViewState({ type: VIEW_TYPE_NOTES, active: true });
 		await this.app.workspace.revealLeaf(leaf);
@@ -310,6 +333,10 @@ export default class TaskTrackerPlugin extends Plugin {
 			this.settings.graphNotes = true;
 		if (typeof this.settings.graphSmooth !== 'boolean')
 			this.settings.graphSmooth = true;
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(this.settings.statsAnchor ?? ''))
+			this.settings.statsAnchor = '';
+		if (!/^\d{4}-\d{2}$/.test(this.settings.popupMonth ?? ''))
+			this.settings.popupMonth = '';
 	}
 
 	async saveSettings() {

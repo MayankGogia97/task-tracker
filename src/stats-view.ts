@@ -26,7 +26,7 @@ interface Tile {
 	label: string;
 	value: string;
 	sub?: string | undefined;
-	ties?: string[] | undefined; // every tied date, shown as chips
+	ties?: { text: string; date: string }[] | undefined; // every tied date, shown as chips
 	hint?: string[] | undefined; // lines shown on hover / long-press
 }
 
@@ -41,6 +41,7 @@ const MAX_CHIPS = 10; // grid view
 const TABLE_CHIPS = 2; // table view
 
 const fmt1 = (n: number) => n.toFixed(1);
+const exact = (n: number) => String(Number(n.toFixed(6)));
 
 function weekChip(start: string, withYear: boolean): string {
 	const s = moment(start);
@@ -49,9 +50,18 @@ function weekChip(start: string, withYear: boolean): string {
 	return `${a}–${e.format(withYear ? 'D MMM YYYY' : 'D MMM')}`;
 }
 
-function maxTile(label: string, m: Max, fmtKey: (k: string) => string): Tile {
+function maxTile(
+	label: string,
+	m: Max,
+	fmtKey: (k: string) => string,
+	toDate: (k: string) => string,
+): Tile {
 	if (m.value === 0) return { label, value: '–' };
-	return { label, value: String(m.value), ties: m.keys.map(fmtKey) };
+	return {
+		label,
+		value: String(m.value),
+		ties: m.keys.map((k) => ({ text: fmtKey(k), date: toDate(k) })),
+	};
 }
 
 function gridIcon(parent: HTMLElement) {
@@ -109,6 +119,8 @@ export class StatsView extends ItemView {
 		super(leaf);
 		this.plugin = plugin;
 		this.mode = plugin.settings.statsMode; // reopen on the last tab you used
+		if (plugin.settings.statsAnchor)
+			this.anchor = plugin.settings.statsAnchor; // and the period you were on
 	}
 
 	getViewType() {
@@ -150,6 +162,7 @@ export class StatsView extends ItemView {
 	tiles(mode: Mode, s: PeriodStats, st?: Streaks): Tile[] {
 		const y = mode === 'all'; // show years in dates only on the All tab
 		const dayFmt = y ? 'D MMM YYYY' : 'D MMM';
+		const long = mode === 'year' || mode === 'all';
 
 		const tiles: Tile[] = [
 			{ label: 'Total', value: String(s.total) },
@@ -158,33 +171,59 @@ export class StatsView extends ItemView {
 				value: String(s.daysActive),
 				sub: `of ${s.windowDays} ${s.windowDays === 1 ? 'day' : 'days'}`,
 			},
-			{ label: 'Per day', value: fmt1(s.perDay) },
+			{
+				label: 'Per day',
+				value: fmt1(s.perDay),
+				hint: [`Exact: ${exact(s.perDay)}`],
+			},
 		];
+
 		if (mode !== 'week') {
 			tiles.push({
 				label: 'Per week',
 				value: fmt1(s.perWeekAll),
 				sub: `active ${fmt1(s.perWeekActive)}`,
+				hint: [
+					`Exact: ${exact(s.perWeekAll)}`,
+					`Active weeks only: ${exact(s.perWeekActive)}`,
+				],
 			});
 		}
-		if (mode === 'year' || mode === 'all') {
+		if (long) {
 			tiles.push({
 				label: 'Per month',
 				value: fmt1(s.perMonthAll),
 				sub: `active ${fmt1(s.perMonthActive)}`,
+				hint: [
+					`Exact: ${exact(s.perMonthAll)}`,
+					`Active months only: ${exact(s.perMonthActive)}`,
+				],
 			});
 		}
 
+		// a tie that starts before the period (a week that straddles it) opens on the period's first day
+		const clamp = (d: string) => (d < s.period.start ? s.period.start : d);
+
 		tiles.push(
-			maxTile('Max day', s.maxDay, (k) => moment(k).format(dayFmt)),
+			maxTile(
+				'Max day',
+				s.maxDay,
+				(k) => moment(k).format(dayFmt),
+				(k) => k,
+			),
 		);
 		if (mode !== 'week') {
-			tiles.push(maxTile('Max week', s.maxWeek, (k) => weekChip(k, y)));
-		}
-		if (mode === 'year' || mode === 'all') {
 			tiles.push(
-				maxTile('Max month', s.maxMonth, (k) =>
-					moment(`${k}-01`).format(y ? 'MMM YYYY' : 'MMM'),
+				maxTile('Max week', s.maxWeek, (k) => weekChip(k, y), clamp),
+			);
+		}
+		if (long) {
+			tiles.push(
+				maxTile(
+					'Max month',
+					s.maxMonth,
+					(k) => moment(`${k}-01`).format(y ? 'MMM YYYY' : 'MMM'),
+					(k) => clamp(`${k}-01`),
 				),
 			);
 		}
@@ -325,7 +364,7 @@ export class StatsView extends ItemView {
 		for (const l of lines) {
 			tip.createDiv({
 				text: l,
-				cls: /^(Longest|Current):/.test(l)
+				cls: /^(Longest|Current|Exact):/.test(l)
 					? 'tt-tooltip-head'
 					: 'tt-tooltip-line',
 			});
@@ -384,6 +423,13 @@ export class StatsView extends ItemView {
 			atStart =
 				!minFirst || period.start <= periodOf(minFirst, unit, wk).start;
 			atEnd = period.start >= periodOf(today, unit, wk).start;
+			// remember the period; the current one is stored as "follow today"
+			const keep =
+				period.start <= today && today <= period.end ? '' : this.anchor;
+			if (this.plugin.settings.statsAnchor !== keep) {
+				this.plugin.settings.statsAnchor = keep;
+				void this.plugin.saveSettings();
+			}
 		}
 
 		this.rows = visible.map((task) =>
@@ -550,16 +596,30 @@ export class StatsView extends ItemView {
 		else this.drawCards(body);
 	}
 
-	drawChips(parent: HTMLElement, labels: string[], cap: number) {
+	drawChips(
+		parent: HTMLElement,
+		items: { text: string; date: string }[],
+		cap: number,
+	) {
 		const wrap = parent.createDiv({ cls: 'tt-chips' });
-		for (const l of labels.slice(0, cap))
-			wrap.createSpan({ cls: 'tt-chip', text: l });
-		if (labels.length > cap) {
+		for (const it of items.slice(0, cap)) {
+			const chip = wrap.createSpan({
+				cls: 'tt-chip tt-chip-link',
+				text: it.text,
+			});
+			chip.setAttribute('role', 'button');
+			chip.setAttribute('data-tt-open-cal', ''); // an already-open popup moves instead of closing
+			chip.onclick = () => void this.plugin.openCalendarOn(it.date);
+		}
+		if (items.length > cap) {
 			const more = wrap.createSpan({
 				cls: 'tt-chip tt-chip-more',
-				text: `+${labels.length - cap} more`,
+				text: `+${items.length - cap} more`,
 			});
-			more.title = labels.slice(cap).join(', ');
+			more.title = items
+				.slice(cap)
+				.map((i) => i.text)
+				.join(', ');
 		}
 	}
 
@@ -628,7 +688,7 @@ export class StatsView extends ItemView {
 				if (t.sub) td.createDiv({ cls: 'tt-tile-d', text: t.sub });
 				if (t.ties) {
 					this.drawChips(td, t.ties, TABLE_CHIPS);
-					td.title = t.ties.join(', '); // full list on hover
+					td.title = t.ties.map((x) => x.text).join(', '); // full list on hover
 				}
 				if (t.hint) this.attachHint(td, t.hint);
 			}

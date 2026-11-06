@@ -1333,7 +1333,9 @@ export class GraphView extends ItemView {
 	// ---------- hover, tap and click ----------
 
 	attachChartEvents(svg: SVGSVGElement, lay: Layout) {
-		const locate = (e: MouseEvent): { i: number; y: number } | null => {
+		const locate = (
+			e: MouseEvent,
+		): { i: number; x: number; y: number } | null => {
 			const r = svg.getBoundingClientRect();
 			if (r.width === 0) return null;
 			const k = lay.w / r.width;
@@ -1344,7 +1346,7 @@ export class GraphView extends ItemView {
 				lay.n - 1,
 				Math.max(0, Math.floor((x - lay.left) / lay.band)),
 			);
-			return { i, y };
+			return { i, x, y };
 		};
 
 		let kind = 'mouse';
@@ -1368,21 +1370,43 @@ export class GraphView extends ItemView {
 			if (e.pointerType === 'mouse') this.hideTip();
 		});
 		svg.addEventListener('click', (e: MouseEvent) => {
-			if (kind !== 'mouse') return; // on touch, the card has an "Open on calendar" button
+			if (kind !== 'mouse') return; // on touch, the card has its own buttons
 			const h = locate(e);
-			if (h) void this.plugin.openCalendarOn(this.dateAt(h.i, h.y));
+			if (!h) return;
+			const note = this.noteAt(h.i, h.x, h.y); // a click on a note marker opens that note
+			if (note) void this.plugin.openNote(note.task.id, note.date);
+			else void this.plugin.openCalendarOn(this.dateAt(h.i));
 		});
 	}
+	// The first day of a bucket, which is what a click on the chart opens on the calendar
+	dateAt(i: number): string {
+		return this.model?.buckets[i] ?? moment().format('YYYY-MM-DD');
+	}
 
-	// The day a click on bucket i opens: its first note if you click the marker, else its first day
-	dateAt(i: number, y: number | null): string {
+	// The note under a click on the marker strip below the axis, if there is one.
+	// With several tasks noted in one bucket, the click picks the marker you hit.
+	noteAt(i: number, x: number, y: number): NoteHit | null {
 		const m = this.model;
 		const lay = this.chart?.lay;
-		if (!m) return moment().format('YYYY-MM-DD');
-		const first = m.notes.get(i)?.[0];
-		if (first && y !== null && lay && y > lay.top + lay.plotH)
-			return first.date;
-		return m.buckets[i] ?? moment().format('YYYY-MM-DD');
+		const hits = m?.notes.get(i);
+		if (!m || !lay || !hits || hits.length === 0) return null;
+		if (y < lay.top + lay.plotH) return null; // only the strip under the axis counts
+
+		const tasks: Task[] = [];
+		for (const h of hits)
+			if (!tasks.some((t) => t.id === h.task.id)) tasks.push(h.task);
+		const shown = tasks.slice(0, 4);
+
+		const barW = 8; // the same sizes the markers are drawn with
+		const gap = 2;
+		const total = shown.length * barW + (shown.length - 1) * gap;
+		const start = lay.left + (i + 0.5) * lay.band - total / 2;
+		const j = Math.min(
+			shown.length - 1,
+			Math.max(0, Math.floor((x - start) / (barW + gap))),
+		);
+		const task = shown[j];
+		return hits.find((h) => h.task.id === task?.id) ?? hits[0] ?? null;
 	}
 
 	hideTip() {
@@ -1495,12 +1519,17 @@ export class GraphView extends ItemView {
 		if (hits && hits.length > 0) {
 			const box = tip.createDiv({ cls: 'tt-gr-tip-notes' });
 			for (const h of hits.slice(0, 3)) {
-				const line = box.createDiv();
+				const line = box.createDiv({
+					cls: touch ? 'tt-gr-tip-note-link' : '',
+				});
 				line.createSpan({
 					cls: 'tt-gr-tip-note-task',
 					text: `${h.task.name}: `,
 				});
 				line.createSpan({ text: plainPreview(h.text, 60) });
+				if (touch)
+					line.onclick = () =>
+						void this.plugin.openNote(h.task.id, h.date); // tap a note to open it
 			}
 			if (hits.length > 3)
 				box.createDiv({ text: `+${hits.length - 3} more` });
@@ -1513,7 +1542,7 @@ export class GraphView extends ItemView {
 			});
 			open.setAttribute('data-tt-open-cal', '');
 			open.onclick = () =>
-				void this.plugin.openCalendarOn(this.dateAt(i, null));
+				void this.plugin.openCalendarOn(this.dateAt(i));
 		}
 		return tip;
 	}

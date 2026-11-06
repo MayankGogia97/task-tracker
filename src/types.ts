@@ -33,6 +33,8 @@ export interface TrackerSettings {
 	graphNormalize: boolean;
 	graphNotes: boolean;
 	graphSmooth: boolean;
+	statsAnchor: string; // "" = the stats page follows today, otherwise a date inside the period on screen
+	popupMonth: string; // "" = the popup opens on the current month, otherwise "YYYY-MM"
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
@@ -52,6 +54,8 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	graphNormalize: false,
 	graphNotes: true,
 	graphSmooth: false,
+	statsAnchor: '',
+	popupMonth: '',
 };
 
 export const COLORS = [

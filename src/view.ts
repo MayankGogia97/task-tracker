@@ -35,6 +35,8 @@ interface UndoStep {
 const MAX_UNDO = 5;
 const SCROLL_PAUSE_MS = 1000;
 const clampCount = (n: number) => Math.min(9999, Math.max(0, Math.floor(n)));
+const reducedMotion = () =>
+	window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // One marker per task per day: dot = count, ring = note, dot inside the ring = both.
 // Ring and dot use the same centre and size in every state. A dot on its own gets a
@@ -121,6 +123,9 @@ export class CalendarPopup {
 	previewTimer: number | null = null;
 	previewSeq = 0; // makes sure an older render can't overwrite a newer one
 	popScope: (() => void) | null = null; // releases the Ctrl+Enter key scope of the open note editor
+	selGrid: HTMLElement | null = null; // the day grid on screen
+	selCell: HTMLElement | null = null; // the selected day's cell, if it's in this month
+	lastSel: { date: string; x: number; y: number } | null = null; // where the selection square was
 	body: HTMLElement; // everything that gets redrawn; the edge handles live outside it
 	customW: number | null = null;
 	customH: number | null = null;
@@ -136,7 +141,10 @@ export class CalendarPopup {
 		this.plugin = plugin;
 		this.anchor = anchor;
 		this.onClosed = onClosed;
-		this.month = moment().startOf('month');
+		const pm = plugin.settings.popupMonth;
+		this.month = pm
+			? moment(`${pm}-01`).startOf('month')
+			: moment().startOf('month');
 		this.selected = moment().format('YYYY-MM-DD');
 		this.el = document.body.createDiv({
 			cls: ['tt-popup', `tt-size-${plugin.settings.popupSize}`],
@@ -896,6 +904,7 @@ export class CalendarPopup {
 		await this.ensureMonth(this.month.format('YYYY-MM'));
 		await this.ensureMonth(this.selected.slice(0, 7));
 		if (this.closed || this.mode !== 'days') return; // things changed while loading
+		this.rememberMonth();
 
 		root.empty();
 
@@ -920,6 +929,7 @@ export class CalendarPopup {
 
 		this.applySize();
 		this.position();
+		this.placeSelBox();
 	}
 
 	drawHeader(root: HTMLElement) {
@@ -1006,6 +1016,50 @@ export class CalendarPopup {
 		this.selected = date;
 		this.month = moment(date).startOf('month');
 		void this.render();
+	}
+
+	// Remembers the month on screen. The current month is stored as "follow today", so the
+	// popup never reopens on a stale month just because you left it on this one.
+	rememberMonth() {
+		const keep = this.month.isSame(moment(), 'month')
+			? ''
+			: this.month.format('YYYY-MM');
+		const cfg = this.plugin.settings;
+		if (cfg.popupMonth === keep) return;
+		cfg.popupMonth = keep;
+		void this.plugin.saveSettings();
+	}
+
+	// The selection square is one element that slides from the old day to the new one
+	placeSelBox() {
+		const grid = this.selGrid;
+		const cell = this.selCell;
+		if (!grid || !cell || !cell.isConnected) {
+			this.lastSel = null; // the selected day isn't in this month, so there's no square
+			return;
+		}
+
+		const x = cell.offsetLeft;
+		const y = cell.offsetTop;
+		const box = createDiv({ cls: 'tt-selbox' });
+		box.style.width = `${cell.offsetWidth}px`;
+		box.style.height = `${cell.offsetHeight}px`;
+		grid.insertBefore(box, grid.firstChild); // first, so it sits behind the dates and markers
+
+		const at = (px: number, py: number) => {
+			box.style.transform = `translate(${px}px, ${py}px)`;
+		};
+
+		const prev = this.lastSel;
+		if (prev && prev.date !== this.selected && !reducedMotion()) {
+			at(prev.x, prev.y); // start on the old day
+			void box.offsetWidth; // let the browser draw that first
+			box.addClass('tt-selbox-anim');
+			at(x, y); // and slide to the new one
+		} else {
+			at(x, y); // same day (a count changed, say): no movement
+		}
+		this.lastSel = { date: this.selected, x, y };
 	}
 
 	openYears() {
@@ -1111,6 +1165,8 @@ export class CalendarPopup {
 
 	drawGrid(root: HTMLElement) {
 		const grid = root.createDiv({ cls: 'tt-grid' });
+		this.selGrid = grid;
+		this.selCell = null;
 		const start = this.plugin.settings.weekStartsOn;
 		const visible = this.plugin.visibleTasks();
 
@@ -1143,7 +1199,7 @@ export class CalendarPopup {
 			const date = this.month.clone().date(d).format('YYYY-MM-DD');
 			const cell = grid.createDiv({ cls: 'tt-day' });
 			if (date === today) cell.addClass('tt-today');
-			if (date === this.selected) cell.addClass('tt-selected');
+			if (date === this.selected) this.selCell = cell;
 
 			if (heatTask) {
 				const n = this.getCount(date, heatTask.id);

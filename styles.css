@@ -1593,3 +1593,64 @@
 	top: 0;
 	pointer-events: none;
 }
+
+/* ----- sliding selection square on the popup calendar ----- */
+.tt-grid {
+	position: relative;
+}
+
+.tt-selbox {
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	border: 1px solid var(--interactive-accent);
+	border-radius: 6px;
+	background: var(--background-modifier-hover);
+	pointer-events: none;
+}
+
+.tt-selbox.tt-selbox-anim {
+	transition: transform 0.22s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+/* stats: tied dates open the calendar */
+.tt-chip-link {
+	cursor: pointer;
+}
+
+.tt-chip-link:hover {
+	color: var(--text-accent);
+	text-decoration: underline;
+}
+
+/* graph tooltip on touch: tap a note to open it */
+.tt-gr-tip-note-link {
+	cursor: pointer;
+	text-decoration: underline;
+	text-decoration-color: var(--text-faint);
+}
+
+/* notes page: the note brought into view flashes once */
+.tt-np-entry.tt-np-flash {
+	animation: tt-np-flash 1.8s ease;
+}
+
+@keyframes tt-np-flash {
+	0%,
+	60% {
+		border-color: var(--interactive-accent);
+		box-shadow: 0 0 0 2px var(--interactive-accent);
+	}
+	100% {
+		border-color: var(--background-modifier-border);
+		box-shadow: 0 0 0 0 transparent;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tt-np-entry.tt-np-flash {
+		animation: none;
+		border-color: var(--interactive-accent);
+	}
+}
