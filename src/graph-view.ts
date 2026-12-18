@@ -1,7 +1,10 @@
 import {
+	App,
 	ItemView,
 	Menu,
+	Modal,
 	Notice,
+	Platform,
 	WorkspaceLeaf,
 	moment,
 	setIcon,
@@ -24,6 +27,7 @@ export const VIEW_TYPE_GRAPH = 'frequency-calendar-graph';
 const EXPORT_FOLDER = 'Task Tracker exports'; // where Save as PNG / SVG puts files
 const MAX_BUCKETS = 800; // keeps "All time" readable and fast on long histories
 const BAR_LIMIT = 60; // beyond this many buckets bars would be hairlines, so lines are used
+const MIN_VISIBLE = 2; // the most you can zoom in: this many buckets on screen
 const MORPH_MS = 380;
 const FADE_MS = 260;
 const PAD = { left: 40, right: 12, top: 14, bottom: 36 };
@@ -40,6 +44,12 @@ interface NoteHit {
 	task: Task;
 	date: string;
 	text: string;
+}
+
+interface MilestoneHit {
+	task: Task;
+	date: string; // the day the running total reached it
+	value: number; // 100, 200, ...
 }
 
 interface Tick {
@@ -64,6 +74,7 @@ interface Model {
 	normalize: boolean;
 	partial: boolean; // the last bucket is still in progress
 	notes: Map<number, NoteHit[]>; // by bucket index
+	milestones: Map<number, MilestoneHit[]>; // by bucket index
 	endB: string;
 	firstB: string;
 	curB: string;
@@ -71,6 +82,11 @@ interface Model {
 	all: boolean;
 	canBack: boolean;
 	canForward: boolean;
+	first: number; // index of buckets[0] within the whole window
+	fracOff: number; // how far (0 to 1) the first bucket is scrolled past the left edge
+	visCount: number; // buckets across the plot, fractional while zooming
+	lo: number; // first and last bucket that are at least half on screen
+	hi: number;
 }
 
 // Everything needed to draw the chart once. Animations blend two frames.
@@ -99,6 +115,8 @@ interface Layout {
 	plotH: number;
 	band: number;
 	n: number;
+	frac: number;
+	vis: number;
 }
 
 interface Pt {
@@ -168,6 +186,13 @@ function fullLabel(start: string, unit: GraphUnit, wk: number): string {
 	if (unit === 'year') return m.format('YYYY');
 	const end = moment(bucketEnd(start, 'week', wk));
 	return `Week of ${m.format('D MMM')} – ${end.format('D MMM YYYY')}`;
+}
+
+function uniqueTasks(hits: MilestoneHit[]): Task[] {
+	const out: Task[] = [];
+	for (const h of hits)
+		if (!out.some((t) => t.id === h.task.id)) out.push(h.task);
+	return out;
 }
 
 function iconSvg(parent: HTMLElement): SVGSVGElement {
@@ -346,6 +371,64 @@ function blend(a: Model, b: Model, p: number): Model {
 	};
 }
 
+// The part of the window that's on screen. The buckets at both edges can be partly visible;
+// the chart clips them. A full view returns the model unchanged.
+function sliceModel(m: Model, off: number, vis: number): Model {
+	const n = m.buckets.length;
+	if (off <= 1e-6 && vis >= n - 1e-6) return m;
+
+	const first = Math.max(0, Math.floor(off + 1e-9));
+	const last = Math.min(n, Math.ceil(off + vis - 1e-9));
+	const frac = off - first;
+	const buckets = m.buckets.slice(first, last);
+	const count = buckets.length;
+
+	const series = m.series.map((s) => ({
+		...s,
+		raw: s.raw.slice(first, last),
+		vals: s.vals.slice(first, last),
+	}));
+
+	// counts rescale to what's on screen; normalized charts keep 0-100%
+	let top = m.top;
+	let ticks = m.ticks;
+	if (!m.normalize) {
+		let mx = 0;
+		for (const s of series)
+			for (const v of s.vals) if (v !== null && v > mx) mx = v;
+		const sc = niceScale(mx);
+		top = sc.top;
+		ticks = makeTicks(sc.top, sc.step, false);
+	}
+
+	const notes = new Map<number, NoteHit[]>();
+	m.notes.forEach((hits, i) => {
+		if (i >= first && i < last) notes.set(i - first, hits);
+	});
+
+	const milestones = new Map<number, MilestoneHit[]>();
+	m.milestones.forEach((hits, i) => {
+		if (i >= first && i < last) milestones.set(i - first, hits);
+	});
+
+	return {
+		...m,
+		buckets,
+		series,
+		top,
+		ticks,
+		notes,
+		milestones,
+		endB: buckets[count - 1] ?? m.endB,
+		partial: m.partial && last === n,
+		first: m.first + first,
+		fracOff: frac,
+		visCount: vis,
+		lo: Math.max(0, Math.ceil(frac - 0.5)),
+		hi: Math.min(count - 1, Math.floor(vis + frac - 0.5)),
+	};
+}
+
 // Nothing visible changed, so there's nothing to animate
 function sameFrame(a: Frame, b: Frame): boolean {
 	if (
@@ -358,6 +441,12 @@ function sameFrame(a: Frame, b: Frame): boolean {
 	const x = a.model;
 	const y = b.model;
 	if (x.top !== y.top || x.series.length !== y.series.length) return false;
+	if (
+		x.fracOff !== y.fracOff ||
+		x.visCount !== y.visCount ||
+		x.first !== y.first
+	)
+		return false;
 	if (
 		x.buckets.length !== y.buckets.length ||
 		x.buckets.some((v, i) => v !== y.buckets[i])
@@ -378,6 +467,8 @@ function sameFrame(a: Frame, b: Frame): boolean {
 }
 
 // ---------- the chart itself ----------
+
+let clipSeq = 0; // gives every drawn chart its own clip-path id
 
 // Draws the whole chart as an SVG. All colours are concrete values, so the same
 // drawing works on screen and when it's saved as a file. `exp` adds a title and a legend.
@@ -414,7 +505,7 @@ function buildChart(
 	const plotW = Math.max(10, w - PAD.left - PAD.right);
 	const plotH = Math.max(40, baseH - PAD.top - PAD.bottom);
 	const totalH = top + plotH + PAD.bottom;
-	const band = plotW / Math.max(1, n);
+	const band = plotW / Math.max(1e-6, m.visCount);
 	const lay: Layout = {
 		w,
 		totalH,
@@ -424,8 +515,10 @@ function buildChart(
 		plotH,
 		band,
 		n,
+		frac: m.fracOff,
+		vis: m.visCount,
 	};
-	const cx = (i: number) => lay.left + (i + 0.5) * band;
+	const cx = (i: number) => lay.left + (i + 0.5 - m.fracOff) * band;
 	const yOf = (v: number) => top + plotH * (1 - v / m.top);
 
 	const svg = document.createElementNS(SVG_NS, 'svg');
@@ -503,15 +596,81 @@ function buildChart(
 		put(lay.left - 6, y + 4, t.label, { anchor: 'end', opacity: t.alpha });
 	}
 
-	// x axis labels, thinned out so they never overlap
+	// x axis labels, thinned out so they never overlap. The thinning goes by position in the
+	// whole window, so the labels stay put while the chart is dragged.
 	const every = Math.max(1, Math.ceil(64 / band));
-	for (let i = 0; i < n; i += every) {
+	for (let i = 0; i < n; i++) {
 		const b = m.buckets[i];
 		if (b === undefined) continue;
-		put(cx(i), top + plotH + 26, shortLabel(b, m.unit, i === 0), {
+		const x = cx(i);
+		if (x < lay.left - 1 || x > lay.left + plotW + 1) continue; // scrolled out of the plot
+		if ((m.first + i) % every !== 0) continue;
+		put(x, top + plotH + 26, shortLabel(b, m.unit, m.first + i === 0), {
 			anchor: 'middle',
 		});
 	}
+
+	// everything below is clipped to the plot, so partly visible buckets are cut at the edges
+	const clipId = `tt-clip-${++clipSeq}`;
+	svg.createSvg('defs')
+		.createSvg('clipPath', { attr: { id: clipId } })
+		.createSvg('rect', {
+			attr: { x: lay.left, y: top - 6, width: plotW, height: plotH + 20 },
+		});
+	const data = svg.createSvg('g', {
+		attr: { 'clip-path': `url(#${clipId})` },
+	});
+
+	// milestones: a dotted line where a task's running total passes each multiple
+	m.milestones.forEach((hits, i) => {
+		const x = cx(i);
+		const tasks = uniqueTasks(hits);
+
+		tasks.forEach((t, j) => {
+			const mine = hits
+				.filter((h) => h.task.id === t.id)
+				.map((h) => h.value)
+				.sort((a, b) => a - b);
+			const lx = x + (j - (tasks.length - 1) / 2) * 3; // side by side if several tasks hit one bucket
+
+			data.createSvg('line', {
+				attr: {
+					x1: lx,
+					x2: lx,
+					y1: top,
+					y2: top + plotH,
+					stroke: t.color,
+					'stroke-width': 1.5,
+					'stroke-dasharray': '2 4',
+					'stroke-linecap': 'round',
+					opacity: 0.85,
+				},
+			});
+
+			// the number at the top, one row per task so labels don't collide
+			const row = m.series.findIndex((s) => s.task.id === t.id);
+			if (row > -1 && row < 6) {
+				const lo = mine[0];
+				const hi = mine[mine.length - 1];
+				const label = mine.length > 1 ? `${lo}–${hi}` : String(lo);
+				const text = data.createSvg('text', {
+					attr: {
+						x: lx,
+						y: top + 11 + row * 12,
+						'text-anchor': 'middle',
+						'font-size': 10,
+						'font-family': theme.font,
+						'font-weight': '600',
+						fill: t.color,
+						stroke: theme.bg,
+						'stroke-width': 3,
+						'paint-order': 'stroke',
+					},
+				});
+				text.textContent = label;
+			}
+		});
+	});
 
 	// bars share each bucket; a task that is fading in or out takes up less room
 	const group = band * 0.76;
@@ -535,7 +694,7 @@ function buildChart(
 			s.vals.forEach((v, i) => {
 				if (v === null || v <= 0) return;
 				const hgt = Math.max(2, (v / m.top) * plotH);
-				svg.createSvg('rect', {
+				data.createSvg('rect', {
 					attr: {
 						x: cx(i) - group / 2 + (starts[si] ?? 0),
 						y: top + plotH - hgt,
@@ -562,7 +721,7 @@ function buildChart(
 		const dashLast = m.partial && last.i === n - 1 && segs.length > 0;
 		const solid = dashLast ? segs.slice(0, -1) : segs;
 		if (solid.length > 0) {
-			svg.createSvg('path', {
+			data.createSvg('path', {
 				attr: {
 					d: pathOf(solid),
 					fill: 'none',
@@ -576,7 +735,7 @@ function buildChart(
 		}
 		const tail = segs[segs.length - 1];
 		if (dashLast && tail) {
-			svg.createSvg('path', {
+			data.createSvg('path', {
 				attr: {
 					d: pathOf([tail]),
 					fill: 'none',
@@ -588,9 +747,9 @@ function buildChart(
 				},
 			});
 		}
-		if (n <= 60 || pts.length === 1) {
+		if (m.visCount <= 60 || pts.length === 1) {
 			for (const p of pts) {
-				svg.createSvg('circle', {
+				data.createSvg('circle', {
 					attr: {
 						cx: p.x,
 						cy: p.y,
@@ -613,7 +772,7 @@ function buildChart(
 		const gap = 2;
 		const total = shown.length * barW + (shown.length - 1) * gap;
 		shown.forEach((t, j) => {
-			svg.createSvg('rect', {
+			data.createSvg('rect', {
 				attr: {
 					x: cx(i) - total / 2 + j * (barW + gap),
 					y: top + plotH + 6,
@@ -657,6 +816,19 @@ export class GraphView extends ItemView {
 	host: HTMLElement | null = null;
 	hint: HTMLElement | null = null;
 	smoothEl: HTMLElement | null = null;
+	base: Model | null = null; // the whole window. `model` is what's on screen (zoomed or not)
+	zoomOff = 0; // first visible bucket (fractional while zooming)
+	zoomVis = 0; // how many buckets are visible
+	zoomKey = '';
+	zoomRaf: number | null = null;
+	zoomAnim: number | null = null;
+	periodEl: HTMLElement | null = null;
+	zoomBar: HTMLElement | null = null;
+	zoomLabel: HTMLElement | null = null;
+	zoomOutBtn: HTMLButtonElement | null = null;
+	zoomInBtn: HTMLButtonElement | null = null;
+	zoomTrack: HTMLElement | null = null;
+	zoomThumb: HTMLElement | null = null;
 	chart: { lay: Layout; hover: SVGGElement } | null = null;
 	curType: GraphType = 'line';
 	theme: Theme = FALLBACK_THEME;
@@ -709,6 +881,8 @@ export class GraphView extends ItemView {
 	}
 
 	async onClose() {
+		if (this.zoomRaf !== null) window.cancelAnimationFrame(this.zoomRaf);
+		this.stopGlide();
 		this.cancelAnim();
 		this.ro?.disconnect();
 		if (this.roTimer !== null) window.clearTimeout(this.roTimer);
@@ -741,6 +915,27 @@ export class GraphView extends ItemView {
 			for (const n of data.notes) {
 				const t = byId.get(n.taskId);
 				if (t) hitsAll.push({ task: t, date: n.date, text: n.text });
+			}
+		}
+
+		// milestones: the day each task's running total passes each multiple of the step
+		const mileHits: MilestoneHit[] = [];
+		const mileStep = cfg.graphMilestoneStep;
+		if (cfg.graphMilestones && mileStep >= 1) {
+			for (const p of perTask) {
+				let total = 0;
+				for (const date of [...p.counts.keys()].sort()) {
+					const before = Math.floor(total / mileStep);
+					total += p.counts.get(date) ?? 0;
+					const after = Math.floor(total / mileStep);
+					for (let k = before + 1; k <= after; k++) {
+						mileHits.push({
+							task: p.task,
+							date,
+							value: k * mileStep,
+						});
+					}
+				}
 			}
 		}
 
@@ -809,6 +1004,16 @@ export class GraphView extends ItemView {
 			list.push(h);
 			notes.set(i, list);
 		}
+
+		const milestones = new Map<number, MilestoneHit[]>();
+		for (const h of mileHits) {
+			const i = index.get(bucketStart(h.date, unit, wk));
+			if (i === undefined) continue;
+			const list = milestones.get(i) ?? [];
+			list.push(h);
+			milestones.set(i, list);
+		}
+
 		for (const list of notes.values())
 			list.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -821,6 +1026,7 @@ export class GraphView extends ItemView {
 			normalize: cfg.graphNormalize,
 			partial: endB === curB,
 			notes,
+			milestones,
 			endB,
 			firstB,
 			curB,
@@ -828,14 +1034,19 @@ export class GraphView extends ItemView {
 			all,
 			canBack: !all && shownStart > firstB,
 			canForward: !all && endB < curB,
+			first: 0,
+			fracOff: 0,
+			visCount: buckets.length,
+			lo: 0,
+			hi: buckets.length - 1,
 		};
 	}
 
 	rangeLabel(m: Model): string {
 		const wk = this.plugin.settings.weekStartsOn;
 		const today = moment().format('YYYY-MM-DD');
-		const s = moment(m.buckets[0] ?? m.endB);
-		const endStr = bucketEnd(m.endB, m.unit, wk);
+		const s = moment(m.buckets[m.lo] ?? m.endB);
+		const endStr = bucketEnd(m.buckets[m.hi] ?? m.endB, m.unit, wk);
 		const e = moment(endStr > today ? today : endStr);
 		if (s.year() === e.year())
 			return `${s.format('D MMM')} – ${e.format('D MMM YYYY')}`;
@@ -844,7 +1055,7 @@ export class GraphView extends ItemView {
 
 	effectiveType(m: Model): GraphType {
 		const t = this.plugin.settings.graphType;
-		return t === 'bar' && m.buckets.length > BAR_LIMIT ? 'line' : t;
+		return t === 'bar' && m.visCount > BAR_LIMIT ? 'line' : t;
 	}
 
 	readTheme(): Theme {
@@ -871,7 +1082,10 @@ export class GraphView extends ItemView {
 		if (id !== this.renderId) return; // a newer render started while loading
 
 		this.data = { entries, notes };
-		const model = this.buildModel();
+		const base = this.buildModel();
+		this.base = base;
+		this.syncZoom(base);
+		const model = base ? this.visibleModel(base) : null;
 		this.model = model;
 
 		// what's on screen now, so the new chart can animate from it
@@ -958,6 +1172,61 @@ export class GraphView extends ItemView {
 			void this.render();
 		};
 
+		const msBtn = right.createEl('button', {
+			text: cfg.graphMilestones
+				? `Milestones · ${cfg.graphMilestoneStep}`
+				: 'Milestones',
+			cls: 'tt-pill',
+		});
+		if (cfg.graphMilestones) msBtn.addClass('tt-pill-on');
+		msBtn.ariaLabel = "Dotted lines when a task's total passes a milestone";
+		msBtn.onclick = (ev) => {
+			const menu = new Menu();
+			menu.addItem((i) =>
+				i
+					.setTitle('Off')
+					.setChecked(!cfg.graphMilestones)
+					.onClick(() => {
+						cfg.graphMilestones = false;
+						save();
+						void this.render();
+					}),
+			);
+			for (const s of [10, 25, 50, 100, 250, 500, 1000]) {
+				menu.addItem((i) =>
+					i
+						.setTitle(`Every ${s}`)
+						.setChecked(
+							cfg.graphMilestones && cfg.graphMilestoneStep === s,
+						)
+						.onClick(() => {
+							cfg.graphMilestones = true;
+							cfg.graphMilestoneStep = s;
+							save();
+							void this.render();
+						}),
+				);
+			}
+			menu.addItem((i) =>
+				i
+					.setTitle('Custom…')
+					.setIcon('pencil')
+					.onClick(() => {
+						new MilestoneModal(
+							this.app,
+							cfg.graphMilestoneStep,
+							(n) => {
+								cfg.graphMilestones = true;
+								cfg.graphMilestoneStep = n;
+								save();
+								void this.render();
+							},
+						).open();
+					}),
+			);
+			menu.showAtMouseEvent(ev);
+		};
+
 		const exp = right.createEl('button', { cls: 'tt-refresh' });
 		setIcon(exp, 'download');
 		exp.ariaLabel = 'Export';
@@ -991,6 +1260,13 @@ export class GraphView extends ItemView {
 			void this.render();
 		};
 
+		const statsBtn = right.createEl('button', { cls: 'tt-refresh' });
+		setIcon(statsBtn, 'bar-chart-3');
+		statsBtn.ariaLabel = 'Stats';
+		statsBtn.onclick = () => {
+			void this.plugin.openStats();
+		};
+
 		// legend = the shared task filter (click a task to show or hide it everywhere)
 		if (cfg.tasks.length > 0) {
 			const legend = root.createDiv({ cls: 'tt-gr-legend' });
@@ -1015,36 +1291,46 @@ export class GraphView extends ItemView {
 		}
 
 		// window arrows
-		if (model) {
+		this.periodEl = null;
+		if (model && base) {
 			const label = this.rangeLabel(model);
 			if (model.all) {
-				root.createDiv({ cls: 'tt-hint tt-stats-note', text: label });
+				this.periodEl = root.createDiv({
+					cls: 'tt-hint tt-stats-note',
+					text: label,
+				});
 			} else {
 				const nav = root.createDiv({ cls: 'tt-stats-nav' });
 				const prevBtn = nav.createEl('button', { cls: 'tt-nav' });
 				setIcon(prevBtn, 'chevron-left');
 				prevBtn.ariaLabel = 'Earlier';
 				const mid = nav.createDiv({ cls: 'tt-stats-mid' });
-				mid.createDiv({ cls: 'tt-stats-period', text: label });
+				this.periodEl = mid.createDiv({
+					cls: 'tt-stats-period',
+					text: label,
+				});
 				const nextBtn = nav.createEl('button', { cls: 'tt-nav' });
 				setIcon(nextBtn, 'chevron-right');
 				nextBtn.ariaLabel = 'Later';
 
-				if (model.canBack)
-					prevBtn.onclick = () => this.slide(model, -1);
+				if (base.canBack) prevBtn.onclick = () => this.slide(base, -1);
 				else prevBtn.addClass('tt-nav-off');
-				if (model.canForward)
-					nextBtn.onclick = () => this.slide(model, 1);
+				if (base.canForward)
+					nextBtn.onclick = () => this.slide(base, 1);
 				else nextBtn.addClass('tt-nav-off');
 			}
 		}
 
+		this.drawZoomBar(root);
 		this.wrap = root.createDiv({ cls: 'tt-gr-wrap' });
 		this.host = this.wrap.createDiv({ cls: 'tt-gr-chart' });
+		this.drawZoomTrack(root);
 		this.hint = root.createDiv({ cls: 'tt-hint tt-gr-hint' });
+		this.attachGestures(this.host);
 
 		this.drawChart(prev);
 		this.drawHint();
+		this.updateZoomUi();
 
 		// redraw the chart when the page is resized
 		this.ro = new ResizeObserver(() => {
@@ -1171,7 +1457,7 @@ export class GraphView extends ItemView {
 		host.appendChild(svg);
 		this.chart = { lay, hover };
 		this.shown = frame;
-		if (final) this.attachChartEvents(svg, lay);
+		host.toggleClass('tt-gr-busy', !final); // no hover while the chart is mid-animation
 	}
 
 	// `prev` is what was on screen before; when it differs, the change is animated
@@ -1327,57 +1613,472 @@ export class GraphView extends ItemView {
 				'Each task is scaled to its own busiest period in this window. Hover for real counts.',
 			);
 		}
+		const base = this.base;
+		if (base) {
+			const n = base.buckets.length;
+			const min = this.minVisible(n);
+			if (n > min)
+				parts.push(
+					Platform.isMobile
+						? 'Pinch to zoom.'
+						: 'Ctrl+scroll to zoom, drag to move.',
+				);
+			else parts.push(`Zoom needs more than ${min} ${m.unit}s of data.`);
+		}
+		if (m.milestones.size > 0) {
+			parts.push(
+				`Dotted lines mark a task's total passing a multiple of ${this.plugin.settings.graphMilestoneStep}.`,
+			);
+		}
 		hint.setText(parts.join(' '));
 	}
 
 	// ---------- hover, tap and click ----------
 
-	attachChartEvents(svg: SVGSVGElement, lay: Layout) {
-		const locate = (
-			e: MouseEvent,
-		): { i: number; x: number; y: number } | null => {
+	attachGestures(host: HTMLElement) {
+		const pointers = new Map<number, { x: number; y: number }>();
+		let kind = 'mouse';
+		let pinch: { dist: number; fx: number } | null = null;
+		let drag: { x: number; off: number; moved: boolean } | null = null;
+		let suppressClick = false;
+
+		const geom = () => {
+			const svg = host.querySelector<SVGSVGElement>('svg.tt-gr-svg');
+			const lay = this.chart?.lay;
+			if (!svg || !lay) return null;
 			const r = svg.getBoundingClientRect();
 			if (r.width === 0) return null;
-			const k = lay.w / r.width;
-			const x = (e.clientX - r.left) * k;
-			const y = (e.clientY - r.top) * k;
-			if (x < lay.left || x > lay.left + lay.plotW) return null;
-			const i = Math.min(
-				lay.n - 1,
-				Math.max(0, Math.floor((x - lay.left) / lay.band)),
-			);
-			return { i, x, y };
+			return { r, lay, k: lay.w / r.width };
 		};
 
-		let kind = 'mouse';
-		svg.addEventListener('pointerdown', (e: PointerEvent) => {
+		// where a screen point lands on the chart, and which bucket is under it
+		const locate = (cx: number, cy: number) => {
+			const g = geom();
+			if (!g) return null;
+			const x = (cx - g.r.left) * g.k;
+			const y = (cy - g.r.top) * g.k;
+			const i = Math.min(
+				g.lay.n - 1,
+				Math.max(
+					0,
+					Math.floor((x - g.lay.left) / g.lay.band + g.lay.frac),
+				),
+			);
+			const fx = (x - g.lay.left) / g.lay.plotW; // not limited to the plot, so a pinch can start anywhere
+			return {
+				i,
+				x,
+				y,
+				fx,
+				focus: Math.min(1, Math.max(0, fx)),
+				inside: x >= g.lay.left && x <= g.lay.left + g.lay.plotW,
+			};
+		};
+
+		// how many buckets one screen pixel is worth at the current zoom
+		const perPx = () => {
+			const g = geom();
+			return g ? this.zoomVis / (g.lay.plotW / g.k) : 0;
+		};
+
+		const zoomed = () =>
+			!!this.base && this.zoomVis < this.base.buckets.length - 0.01;
+
+		const capture = (id: number) => {
+			try {
+				host.setPointerCapture(id); // keeps events coming while the chart is redrawn
+			} catch {
+				// the pointer is already gone
+			}
+		};
+
+		host.addEventListener('pointerdown', (e: PointerEvent) => {
 			kind = e.pointerType;
-			if (kind === 'mouse') return;
-			const h = locate(e); // touch: a tap pins the card
-			if (h) this.showAt(h.i, true);
+			pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+			if (kind === 'mouse') {
+				if (e.button === 0 && zoomed()) {
+					drag = { x: e.clientX, off: this.zoomOff, moved: false };
+					capture(e.pointerId);
+				}
+				return;
+			}
+
+			if (pointers.size >= 2) {
+				// a second finger: pinch
+				this.hideTip();
+				const pts = [...pointers.values()];
+				const a = pts[0];
+				const b = pts[1];
+				if (a && b) {
+					const h = locate((a.x + b.x) / 2, (a.y + b.y) / 2);
+					pinch = {
+						dist: Math.hypot(a.x - b.x, a.y - b.y),
+						fx: h ? h.fx : 0.5,
+					};
+				}
+				for (const id of pointers.keys()) capture(id);
+				return;
+			}
+
+			const h = locate(e.clientX, e.clientY); // one finger: a tap pins the card
+			if (h && h.inside) this.showAt(h.i, true);
 		});
-		svg.addEventListener('pointermove', (e: PointerEvent) => {
+
+		host.addEventListener('pointermove', (e: PointerEvent) => {
+			if (pointers.has(e.pointerId))
+				pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
 			if (e.pointerType === 'mouse') {
-				const h = locate(e);
-				if (h) this.showAt(h.i, false);
+				if (drag) {
+					const dx = e.clientX - drag.x;
+					if (!drag.moved && Math.abs(dx) < 4) return;
+					if (!drag.moved) {
+						drag.moved = true;
+						this.hideTip();
+					}
+					this.zoomOff = drag.off - dx * perPx();
+					if (this.base) this.clampZoom(this.base.buckets.length);
+					this.scheduleZoomDraw();
+					return;
+				}
+				const h = locate(e.clientX, e.clientY);
+				if (h && h.inside) this.showAt(h.i, false);
 				else this.hideTip();
-			} else if (e.buttons) {
-				const h = locate(e); // touch: dragging a finger scrubs through the points
-				if (h) this.showAt(h.i, true);
+				return;
+			}
+
+			if (pinch && pointers.size >= 2) {
+				const pts = [...pointers.values()];
+				const a = pts[0];
+				const b = pts[1];
+				if (!a || !b) return;
+				const dist = Math.hypot(a.x - b.x, a.y - b.y);
+				const h = locate((a.x + b.x) / 2, (a.y + b.y) / 2);
+				if (h && pinch.dist > 0 && dist > 0) {
+					// what was under the fingers' old midpoint follows the midpoint to its new place
+					this.zoomAnchored(dist / pinch.dist, pinch.fx, h.fx);
+					pinch = { dist, fx: h.fx };
+				}
+				return;
+			}
+
+			if (e.buttons) {
+				// one finger moving: scrub through the points
+				const h = locate(e.clientX, e.clientY);
+				if (h && h.inside) this.showAt(h.i, true);
 			}
 		});
-		svg.addEventListener('pointerleave', (e: PointerEvent) => {
-			if (e.pointerType === 'mouse') this.hideTip();
+
+		const end = (e: PointerEvent) => {
+			pointers.delete(e.pointerId);
+			if (pointers.size < 2) pinch = null;
+			if (drag && e.pointerType === 'mouse') {
+				if (drag.moved) {
+					suppressClick = true; // the click that follows a drag isn't a click
+					window.setTimeout(() => {
+						suppressClick = false;
+					}, 0);
+				}
+				drag = null;
+			}
+		};
+		host.addEventListener('pointerup', end);
+		host.addEventListener('pointercancel', end);
+
+		host.addEventListener('pointerleave', (e: PointerEvent) => {
+			if (e.pointerType === 'mouse' && !drag) this.hideTip();
 		});
-		svg.addEventListener('click', (e: MouseEvent) => {
-			if (kind !== 'mouse') return; // on touch, the card has its own buttons
-			const h = locate(e);
-			if (!h) return;
+
+		host.addEventListener('click', (e: MouseEvent) => {
+			if (kind !== 'mouse' || suppressClick) return; // on touch, the card has its own buttons
+			const h = locate(e.clientX, e.clientY);
+			if (!h || !h.inside) return;
 			const note = this.noteAt(h.i, h.x, h.y); // a click on a note marker opens that note
-			if (note) void this.plugin.openNote(note.task.id, note.date);
-			else void this.plugin.openCalendarOn(this.dateAt(h.i));
+			if (note) {
+				void this.plugin.openNote(note.task.id, note.date);
+				return;
+			}
+			const mile = this.milestoneAt(h.x, h.y); // a click on a milestone line opens the day it was reached
+			if (mile) {
+				void this.plugin.openCalendarOn(mile.date);
+				return;
+			}
+			void this.plugin.openCalendarOn(this.dateAt(h.i));
+		});
+
+		host.addEventListener(
+			'wheel',
+			(e: WheelEvent) => {
+				const base = this.base;
+				if (!base) return;
+				const n = base.buckets.length;
+				if (n <= this.minVisible(n)) return; // nothing to zoom into
+
+				const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+				const dx = e.deltaMode === 1 ? e.deltaX * 33 : e.deltaX;
+
+				if (e.ctrlKey || e.metaKey) {
+					// Ctrl/Cmd + scroll, or a trackpad pinch: zoom around the cursor
+					e.preventDefault();
+					const h = locate(e.clientX, e.clientY);
+					const factor = Math.min(
+						2,
+						Math.max(0.5, Math.exp(-dy * 0.0025)),
+					);
+					this.zoomBy(factor, h ? h.focus : 0.5);
+					return;
+				}
+
+				if (zoomed() && (e.shiftKey || Math.abs(dx) > Math.abs(dy))) {
+					// sideways scrolling moves the window
+					e.preventDefault();
+					const d = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+					this.zoomOff += d * perPx();
+					this.clampZoom(n);
+					this.scheduleZoomDraw();
+				}
+			},
+			{ passive: false },
+		);
+	}
+
+	// ---------- zoom ----------
+
+	minVisible(n: number): number {
+		return Math.min(n, MIN_VISIBLE);
+	}
+
+	// A different window (unit, range or arrows) starts fully zoomed out. Anything else keeps the zoom.
+	syncZoom(base: Model | null) {
+		if (!base) {
+			this.zoomKey = '';
+			return;
+		}
+		const n = base.buckets.length;
+		const key = `${base.unit}|${base.buckets[0]}|${base.buckets[n - 1]}|${n}`;
+		if (key !== this.zoomKey) {
+			this.zoomKey = key;
+			this.zoomOff = 0;
+			this.zoomVis = n;
+		}
+		this.clampZoom(n);
+	}
+
+	// Never wider than the whole window, never narrower than MIN_VISIBLE, never past either end
+	clampZoom(n: number) {
+		const min = this.minVisible(n);
+		this.zoomVis = Math.min(n, Math.max(min, this.zoomVis));
+		this.zoomOff = Math.min(n - this.zoomVis, Math.max(0, this.zoomOff));
+	}
+
+	visibleModel(base: Model): Model {
+		return sliceModel(base, this.zoomOff, this.zoomVis);
+	}
+
+	// Zooms by `factor` (above 1 zooms in) and keeps whatever was under `from` under `to`.
+	// Both are positions across the plot, 0 = left edge and 1 = right edge. With from = to,
+	// the point under the cursor stays exactly where it is, like zooming a CAD drawing. A pinch
+	// uses two different values, so the fingers can also drag the chart while they zoom it.
+	zoomAnchored(factor: number, from: number, to: number) {
+		const base = this.base;
+		if (!base) return;
+		const n = base.buckets.length;
+		const min = this.minVisible(n);
+		if (n <= min) return;
+
+		const anchor = this.zoomOff + from * this.zoomVis; // the bucket position under `from`
+		const vis = Math.min(n, Math.max(min, this.zoomVis / factor));
+		this.zoomVis = vis;
+		this.zoomOff = anchor - to * vis;
+		this.clampZoom(n);
+		this.scheduleZoomDraw();
+	}
+
+	zoomBy(factor: number, focus = 0.5) {
+		this.zoomAnchored(factor, focus, focus);
+	}
+
+	// The buttons: glide to a window around the current centre
+	zoomStep(factor: number) {
+		const base = this.base;
+		if (!base) return;
+		const n = base.buckets.length;
+		const vis = Math.min(
+			n,
+			Math.max(this.minVisible(n), this.zoomVis / factor),
+		);
+		const centre = this.zoomOff + this.zoomVis / 2;
+		this.glideTo(vis, centre - vis / 2);
+	}
+
+	resetZoom() {
+		const n = this.base?.buckets.length ?? 0;
+		if (n > 0) this.glideTo(n, 0);
+	}
+
+	stopGlide() {
+		if (this.zoomAnim !== null) {
+			window.cancelAnimationFrame(this.zoomAnim);
+			this.zoomAnim = null;
+		}
+	}
+
+	// Glides the zoom to a new window (the buttons and the reset)
+	glideTo(vis: number, off: number) {
+		const base = this.base;
+		if (!base) return;
+		const n = base.buckets.length;
+		const toVis = Math.min(n, Math.max(this.minVisible(n), vis));
+		const toOff = Math.min(n - toVis, Math.max(0, off));
+		const fromVis = this.zoomVis;
+		const fromOff = this.zoomOff;
+
+		this.stopGlide();
+		if (reducedMotion()) {
+			this.zoomVis = toVis;
+			this.zoomOff = toOff;
+			this.scheduleZoomDraw();
+			return;
+		}
+
+		const t0 = performance.now();
+		const step = (now: number) => {
+			const p = Math.min(1, (now - t0) / 180);
+			const e = 1 - Math.pow(1 - p, 3); // eases out
+			this.zoomVis = lerp(fromVis, toVis, e);
+			this.zoomOff = lerp(fromOff, toOff, e);
+			this.applyZoom();
+			this.zoomAnim = p < 1 ? window.requestAnimationFrame(step) : null;
+		};
+		this.zoomAnim = window.requestAnimationFrame(step);
+	}
+
+	// Wheel and pinch events can arrive faster than frames, so redraws are batched
+	scheduleZoomDraw() {
+		this.stopGlide(); // your own input takes over from a glide in progress
+		if (this.zoomRaf !== null) return;
+		this.zoomRaf = window.requestAnimationFrame(() => {
+			this.zoomRaf = null;
+			this.applyZoom();
 		});
 	}
+
+	applyZoom() {
+		const base = this.base;
+		if (!base) return;
+		this.updateZoomUi();
+
+		const next = this.visibleModel(base);
+		const cur = this.model;
+		if (
+			cur &&
+			cur.fracOff === next.fracOff &&
+			cur.visCount === next.visCount &&
+			cur.first === next.first &&
+			cur.buckets.length === next.buckets.length
+		) {
+			return; // nothing moved
+		}
+
+		this.model = next;
+		this.periodEl?.setText(this.rangeLabel(next));
+		this.cancelAnim();
+		this.drawChart(null); // zooming redraws straight away, without the morph
+		this.drawHint();
+	}
+
+	drawZoomBar(parent: HTMLElement) {
+		const bar = parent.createDiv({ cls: 'tt-gr-zoombar' });
+		const out = bar.createEl('button', { cls: 'tt-gr-zbtn' });
+		setIcon(out, 'zoom-out');
+		out.ariaLabel = 'Zoom out';
+		const label = bar.createEl('button', { cls: 'tt-gr-zlabel' });
+		label.ariaLabel = 'Show the whole window';
+		const inn = bar.createEl('button', { cls: 'tt-gr-zbtn' });
+		setIcon(inn, 'zoom-in');
+		inn.ariaLabel = 'Zoom in';
+
+		out.onclick = () => this.zoomStep(1 / 1.6);
+		inn.onclick = () => this.zoomStep(1.6);
+		label.onclick = () => this.resetZoom();
+
+		this.zoomBar = bar;
+		this.zoomLabel = label;
+		this.zoomOutBtn = out;
+		this.zoomInBtn = inn;
+	}
+
+	// A slim scroll bar under the chart: drag the thumb, or press the bar to jump there
+	drawZoomTrack(parent: HTMLElement) {
+		const track = parent.createDiv({ cls: 'tt-gr-track' });
+		const thumb = track.createDiv({ cls: 'tt-gr-thumb' });
+		const count = () => this.base?.buckets.length ?? 0;
+
+		track.addEventListener('pointerdown', (e: PointerEvent) => {
+			if (e.target === thumb) return;
+			const n = count();
+			const r = track.getBoundingClientRect();
+			if (n === 0 || r.width === 0) return;
+			this.zoomOff =
+				((e.clientX - r.left) / r.width) * n - this.zoomVis / 2;
+			this.clampZoom(n);
+			this.scheduleZoomDraw();
+		});
+
+		thumb.addEventListener('pointerdown', (e: PointerEvent) => {
+			e.preventDefault();
+			thumb.setPointerCapture(e.pointerId);
+			const startX = e.clientX;
+			const startOff = this.zoomOff;
+
+			const move = (ev: PointerEvent) => {
+				const n = count();
+				const r = track.getBoundingClientRect();
+				if (n === 0 || r.width === 0) return;
+				this.zoomOff = startOff + ((ev.clientX - startX) / r.width) * n;
+				this.clampZoom(n);
+				this.scheduleZoomDraw();
+			};
+			const up = () => {
+				thumb.removeEventListener('pointermove', move);
+				thumb.removeEventListener('pointerup', up);
+				thumb.removeEventListener('pointercancel', up);
+			};
+			thumb.addEventListener('pointermove', move);
+			thumb.addEventListener('pointerup', up);
+			thumb.addEventListener('pointercancel', up);
+		});
+
+		this.zoomTrack = track;
+		this.zoomThumb = thumb;
+	}
+
+	updateZoomUi() {
+		const base = this.base;
+		const n = base ? base.buckets.length : 0;
+		const min = this.minVisible(n);
+		const can = n > min; // there's something to zoom into
+		const vis = Math.min(n, Math.max(min, this.zoomVis));
+		const level = n > 0 && vis > 0 ? n / vis : 1;
+		const isZoomed = can && level > 1.01;
+
+		// always shown once there's a chart; greyed out when there's nothing to zoom into
+		this.zoomBar?.toggleClass('tt-gr-hidden', n === 0);
+		this.zoomBar?.toggleClass('tt-gr-zoom-off', !can);
+		this.zoomLabel?.setText(
+			`${(Math.round(level * 10) / 10).toFixed(1).replace(/\.0$/, '')}×`,
+		);
+		if (this.zoomOutBtn) this.zoomOutBtn.disabled = !isZoomed;
+		if (this.zoomInBtn) this.zoomInBtn.disabled = !can || vis <= min + 0.01;
+
+		this.zoomTrack?.toggleClass('tt-gr-hidden', !isZoomed);
+		if (this.zoomThumb && n > 0) {
+			this.zoomThumb.style.width = `${(vis / n) * 100}%`;
+			this.zoomThumb.style.left = `${(this.zoomOff / n) * 100}%`;
+		}
+	}
+
 	// The first day of a bucket, which is what a click on the chart opens on the calendar
 	dateAt(i: number): string {
 		return this.model?.buckets[i] ?? moment().format('YYYY-MM-DD');
@@ -1400,13 +2101,43 @@ export class GraphView extends ItemView {
 		const barW = 8; // the same sizes the markers are drawn with
 		const gap = 2;
 		const total = shown.length * barW + (shown.length - 1) * gap;
-		const start = lay.left + (i + 0.5) * lay.band - total / 2;
+		const start = lay.left + (i + 0.5 - lay.frac) * lay.band - total / 2;
 		const j = Math.min(
 			shown.length - 1,
 			Math.max(0, Math.floor((x - start) / (barW + gap))),
 		);
 		const task = shown[j];
 		return hits.find((h) => h.task.id === task?.id) ?? hits[0] ?? null;
+	}
+
+	// The milestone line under a click, if there is one. With several tasks or milestones
+	// in one bucket, the click picks the nearest line, and its earliest milestone.
+	milestoneAt(x: number, y: number): MilestoneHit | null {
+		const m = this.model;
+		const lay = this.chart?.lay;
+		if (!m || !lay || m.milestones.size === 0) return null;
+		if (y < lay.top || y > lay.top + lay.plotH) return null; // only the plot area counts
+
+		let best: MilestoneHit | null = null;
+		let bestDist = 7; // pixels either side of a line
+		for (const [i, hits] of m.milestones) {
+			const centre = lay.left + (i + 0.5 - lay.frac) * lay.band;
+			const tasks = uniqueTasks(hits);
+			for (let j = 0; j < tasks.length; j++) {
+				const t = tasks[j];
+				if (!t) continue;
+				const lx = centre + (j - (tasks.length - 1) / 2) * 3; // where buildChart drew it
+				const d = Math.abs(x - lx);
+				const first = hits
+					.filter((h) => h.task.id === t.id)
+					.sort((a, b) => a.value - b.value)[0];
+				if (first && d < bestDist) {
+					best = first;
+					bestDist = d;
+				}
+			}
+		}
+		return best;
 	}
 
 	hideTip() {
@@ -1427,14 +2158,22 @@ export class GraphView extends ItemView {
 
 		const { lay, hover } = ch;
 		while (hover.firstChild) hover.removeChild(hover.firstChild);
-		const x = lay.left + (i + 0.5) * lay.band;
+
+		const right = lay.left + lay.plotW;
+		const xRaw = lay.left + (i + 0.5 - lay.frac) * lay.band;
+		const x = Math.min(right, Math.max(lay.left, xRaw));
 
 		if (this.curType === 'bar') {
+			const x0 = Math.max(lay.left, lay.left + (i - lay.frac) * lay.band);
+			const x1 = Math.min(
+				right,
+				lay.left + (i + 1 - lay.frac) * lay.band,
+			);
 			hover.createSvg('rect', {
 				attr: {
-					x: lay.left + i * lay.band,
+					x: x0,
 					y: lay.top,
-					width: lay.band,
+					width: Math.max(0, x1 - x0),
 					height: lay.plotH,
 					fill: this.theme.text,
 					opacity: 0.1,
@@ -1453,19 +2192,21 @@ export class GraphView extends ItemView {
 					opacity: 0.6,
 				},
 			});
-			for (const s of m.series) {
-				const v = s.vals[i];
-				if (v === null || v === undefined) continue;
-				hover.createSvg('circle', {
-					attr: {
-						cx: x,
-						cy: lay.top + lay.plotH * (1 - v / m.top),
-						r: 4.5,
-						fill: s.task.color,
-						stroke: this.theme.bg,
-						'stroke-width': 2,
-					},
-				});
+			if (xRaw >= lay.left && xRaw <= right) {
+				for (const s of m.series) {
+					const v = s.vals[i];
+					if (v === null || v === undefined) continue;
+					hover.createSvg('circle', {
+						attr: {
+							cx: x,
+							cy: lay.top + lay.plotH * (1 - v / m.top),
+							r: 4.5,
+							fill: s.task.color,
+							stroke: this.theme.bg,
+							'stroke-width': 2,
+						},
+					});
+				}
 			}
 		}
 
@@ -1513,6 +2254,35 @@ export class GraphView extends ItemView {
 					text += ` · ${Math.round(val)}%`;
 			}
 			row.createSpan({ cls: 'tt-gr-tip-val', text });
+		}
+
+		const mile = m.milestones.get(i);
+		if (mile && mile.length > 0) {
+			const box = tip.createDiv({ cls: 'tt-gr-tip-notes' });
+			for (const h of mile.slice(0, 4)) {
+				const line = box.createDiv(
+					touch ? { cls: 'tt-gr-tip-note-link' } : {},
+				);
+				line.createSpan({
+					cls: 'tt-gr-tip-note-task',
+					text: `${h.task.name}: `,
+				});
+				line.createSpan({
+					text: `reached ${h.value} on ${moment(h.date).format('D MMM YYYY')}`,
+				});
+				if (touch) {
+					line.setAttribute('data-tt-open-cal', ''); // an open popup moves instead of closing
+					line.onclick = () =>
+						void this.plugin.openCalendarOn(h.date);
+				}
+			}
+			if (mile.length > 4)
+				box.createDiv({ text: `+${mile.length - 4} more` });
+			if (!touch)
+				box.createDiv({
+					cls: 'tt-hint',
+					text: 'Click the dotted line to open that day.',
+				});
 		}
 
 		const hits = m.notes.get(i);
@@ -1615,5 +2385,58 @@ export class GraphView extends ItemView {
 				`Export failed: ${e instanceof Error ? e.message : String(e)}`,
 			);
 		}
+	}
+}
+
+class MilestoneModal extends Modal {
+	value: number;
+	onSubmit: (n: number) => void;
+
+	constructor(app: App, value: number, onSubmit: (n: number) => void) {
+		super(app);
+		this.value = value;
+		this.onSubmit = onSubmit;
+	}
+
+	onOpen() {
+		const { contentEl } = this;
+		contentEl.createEl('h3', { text: 'Milestone size' });
+		contentEl.createEl('p', {
+			text: "A dotted line marks each time a task's total passes a multiple of this number.",
+		});
+
+		const input = contentEl.createEl('input', {
+			type: 'number',
+			cls: 'tt-confirm-input',
+		});
+		input.value = String(this.value);
+		input.min = '1';
+		input.step = '1';
+
+		const buttons = contentEl.createDiv({ cls: 'tt-confirm-buttons' });
+		const cancel = buttons.createEl('button', { text: 'Cancel' });
+		const ok = buttons.createEl('button', { text: 'Save', cls: 'mod-cta' });
+
+		const submit = () => {
+			const n = Math.floor(Number(input.value));
+			if (!Number.isFinite(n) || n < 1 || n > 1000000) {
+				new Notice('Enter a whole number from 1 to 1,000,000.');
+				return;
+			}
+			this.close();
+			this.onSubmit(n);
+		};
+		ok.onclick = submit;
+		cancel.onclick = () => this.close();
+		input.onkeydown = (e) => {
+			if (e.key === 'Enter') submit();
+		};
+
+		input.focus();
+		input.select();
+	}
+
+	onClose() {
+		this.contentEl.empty();
 	}
 }

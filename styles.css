@@ -1645,3 +1645,95 @@
 		border-color: var(--interactive-accent);
 	}
 }
+
+/* ----- graph zoom ----- */
+.tt-gr-zoombar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 2px;
+	margin: 0 0 4px;
+}
+
+.tt-graph-page .tt-gr-zbtn,
+.tt-graph-page .tt-gr-zbtn:hover,
+.tt-graph-page .tt-gr-zlabel,
+.tt-graph-page .tt-gr-zlabel:hover {
+	height: 28px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.tt-graph-page .tt-gr-zbtn {
+	width: 28px;
+}
+
+.tt-graph-page .tt-gr-zlabel {
+	min-width: 48px;
+	font-size: 0.85em;
+}
+
+.tt-gr-zbtn svg {
+	width: 16px;
+	height: 16px;
+}
+
+.tt-graph-page .tt-gr-zbtn:disabled {
+	opacity: 0.35;
+}
+
+@media (hover: hover) {
+	.tt-graph-page .tt-gr-zbtn:not(:disabled):hover,
+	.tt-graph-page .tt-gr-zlabel:hover {
+		color: var(--text-accent);
+	}
+}
+
+/* scroll bar under the chart, lined up with the plot area */
+.tt-gr-track {
+	position: relative;
+	height: 10px;
+	margin: 6px 12px 0 40px;
+	border-radius: 5px;
+	background: var(--background-modifier-border);
+	touch-action: none;
+	cursor: pointer;
+}
+
+.tt-gr-thumb {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	min-width: 18px;
+	border-radius: 5px;
+	background: var(--text-faint);
+	cursor: grab;
+}
+
+.tt-gr-thumb:hover {
+	background: var(--text-muted);
+}
+
+.is-mobile .tt-gr-track {
+	height: 16px;
+}
+
+.tt-gr-busy .tt-gr-hit {
+	pointer-events: none;
+}
+
+/* a pinch on the chart is ours to handle; vertical page scrolling still works */
+.tt-gr-chart {
+	touch-action: pan-y;
+}
+
+/* zoom controls stay visible but grey out when there's nothing to zoom into */
+.tt-gr-zoombar.tt-gr-zoom-off {
+	opacity: 0.55;
+}

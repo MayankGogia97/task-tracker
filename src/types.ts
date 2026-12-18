@@ -35,6 +35,8 @@ export interface TrackerSettings {
 	graphSmooth: boolean;
 	statsAnchor: string; // "" = the stats page follows today, otherwise a date inside the period on screen
 	popupMonth: string; // "" = the popup opens on the current month, otherwise "YYYY-MM"
+	graphMilestones: boolean;
+	graphMilestoneStep: number; // a line marks each multiple of this in a task's running total
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
@@ -56,6 +58,8 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	graphSmooth: false,
 	statsAnchor: '',
 	popupMonth: '',
+	graphMilestones: true,
+	graphMilestoneStep: 100,
 };
 
 export const COLORS = [

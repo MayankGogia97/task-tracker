@@ -314,6 +314,12 @@ export default class TaskTrackerPlugin extends Plugin {
 			this.settings.statsAnchor = '';
 		if (!/^\d{4}-\d{2}$/.test(this.settings.popupMonth ?? ''))
 			this.settings.popupMonth = '';
+		if (typeof this.settings.graphMilestones !== 'boolean')
+			this.settings.graphMilestones = true;
+		const mstep = this.settings.graphMilestoneStep;
+		if (!Number.isInteger(mstep) || mstep < 1 || mstep > 1000000) {
+			this.settings.graphMilestoneStep = 100;
+		}
 	}
 
 	async saveSettings() {

@@ -1,0 +1,1729 @@
+.tt-popup {
+	position: fixed;
+	z-index: var(--layer-popover);
+	width: 300px;
+	max-width: calc(100vw - 16px);
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
+	padding: 12px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	box-shadow: var(--shadow-s);
+}
+
+/* ----- header and pickers ----- */
+
+.tt-header {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	margin-bottom: 8px;
+}
+
+.tt-year {
+	font-size: 0.85em;
+	color: var(--text-muted);
+	padding: 0 8px;
+	border-radius: 6px;
+}
+
+.tt-month-row,
+.tt-picker-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+}
+
+.tt-picker-header {
+	margin-bottom: 8px;
+}
+
+.tt-month {
+	font-weight: 600;
+	font-size: 1.1em;
+	padding: 2px 10px;
+	border-radius: 6px;
+}
+
+.tt-clickable {
+	cursor: pointer;
+}
+
+.tt-clickable:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-nav {
+	background: none;
+	box-shadow: none;
+	font-size: 1.2em;
+	padding: 0 10px;
+}
+
+.tt-picker-grid {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 6px;
+}
+
+.tt-picker-cell {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 44px;
+	border-radius: 6px;
+	border: 1px solid transparent;
+	cursor: pointer;
+}
+
+.tt-picker-cell:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-picker-dim {
+	color: var(--text-faint);
+}
+
+.tt-picker-today {
+	color: var(--interactive-accent);
+	font-weight: 700;
+}
+
+.tt-picker-selected {
+	border-color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
+}
+
+/* ----- day grid ----- */
+
+.tt-grid {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 2px;
+}
+
+.tt-weekday {
+	text-align: center;
+	font-size: 0.7em;
+	color: var(--text-muted);
+	padding-bottom: 2px;
+}
+
+.tt-day {
+	aspect-ratio: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	border-radius: 6px;
+	cursor: pointer;
+	border: 1px solid transparent;
+}
+
+.tt-day:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-day.tt-empty {
+	cursor: default;
+	pointer-events: none;
+}
+
+.tt-day.tt-today .tt-daynum {
+	color: var(--interactive-accent);
+	font-weight: 700;
+}
+
+.tt-daynum {
+	font-size: 0.8em;
+	line-height: 1;
+}
+
+.tt-dot {
+	display: inline-block;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	flex-shrink: 0;
+}
+
+/* ----- day panel ----- */
+
+.tt-panel {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.tt-panel-title {
+	font-size: 0.85em;
+	color: var(--text-muted);
+	margin-bottom: 6px;
+}
+
+.tt-hint {
+	font-size: 0.85em;
+	color: var(--text-faint);
+}
+
+.tt-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 6px 0;
+}
+
+.tt-name {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tt-step {
+	width: 28px;
+	height: 28px;
+	padding: 0;
+}
+
+.tt-count {
+	min-width: 3ch;
+	text-align: center;
+}
+
+.tt-count-click {
+	cursor: text;
+	border-radius: 4px;
+}
+
+.tt-count-click:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-count-input {
+	width: 56px;
+	height: 28px;
+	text-align: center;
+	padding: 0 4px;
+}
+
+.tt-add {
+	display: flex;
+	gap: 6px;
+	margin-top: 10px;
+}
+
+.tt-input {
+	flex: 1;
+	min-width: 0;
+}
+
+.tt-unsaved {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 8px;
+	font-size: 0.75em;
+	color: var(--text-muted);
+}
+
+.tt-link {
+	background: none;
+	box-shadow: none;
+	padding: 0;
+	height: auto;
+	font-size: inherit;
+	color: var(--interactive-accent);
+}
+
+/* ----- edit mode ----- */
+
+.tt-icon-btn {
+	background: none;
+	box-shadow: none;
+	padding: 2px 4px;
+	color: var(--text-faint);
+	height: auto;
+}
+
+.tt-icon-btn:hover {
+	color: var(--text-normal);
+}
+
+.tt-icon-btn svg {
+	width: 14px;
+	height: 14px;
+}
+
+.tt-swatches {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 2px 0 8px 14px;
+}
+
+.tt-swatch {
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	cursor: pointer;
+	border: 2px solid transparent;
+	box-sizing: border-box;
+}
+
+.tt-swatch-on {
+	border-color: var(--text-normal);
+}
+
+.tt-custom {
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	background: none;
+	cursor: pointer;
+}
+
+.tt-delete {
+	margin-left: auto;
+	color: var(--text-error);
+}
+
+.tt-delete:hover {
+	color: var(--text-error);
+}
+
+/* ----- delete confirmation dialog ----- */
+
+.tt-confirm-input {
+	width: 100%;
+	margin: 4px 0 16px;
+}
+
+.tt-confirm-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.tt-name {
+	font-size: 0.75em;
+}
+
+.tt-filter {
+	margin-bottom: 8px;
+}
+
+.tt-filter-btn {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	font-size: 0.85em;
+}
+
+.tt-filter-chev svg {
+	width: 14px;
+	height: 14px;
+}
+
+.tt-filter-list {
+	margin-top: 4px;
+	padding: 4px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 6px;
+	max-height: 160px;
+	overflow-y: auto;
+}
+
+.tt-filter-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px;
+	font-size: 0.85em;
+	cursor: pointer;
+	border-radius: 4px;
+}
+
+.tt-filter-item:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-select-all {
+	display: block;
+	margin: 2px 4px 6px;
+	font-size: 0.8em;
+}
+
+.tt-day {
+	position: relative;
+}
+
+.tt-daynum {
+	position: relative;
+	z-index: 2;
+}
+
+.tt-bubble {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	aspect-ratio: 1;
+	transform: translate(-50%, -50%);
+	border-radius: 50%;
+	opacity: 0.4;
+	pointer-events: none; /* clicks go through to the day cell */
+	z-index: 1;
+}
+
+.tt-legend {
+	margin-top: 6px;
+	font-size: 0.7em;
+	color: var(--text-faint);
+	text-align: center;
+}
+
+/* stats page */
+.tt-stats-page {
+	padding: 16px;
+	max-width: 1100px;
+	margin: 0 auto;
+}
+
+.tt-stats-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin-bottom: 12px;
+}
+
+.tt-stats-tabs {
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+}
+
+/* period tabs (the extra .tt-stats-tabs beats Obsidian's default button styles) */
+.tt-stats-tabs .tt-pill {
+	height: auto;
+	padding: 3px 14px;
+	font-size: 0.85em;
+	border-radius: 999px;
+	background: transparent;
+	box-shadow: none;
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+}
+
+.tt-stats-tabs .tt-pill:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-stats-tabs .tt-pill.tt-pill-on,
+.tt-stats-tabs .tt-pill.tt-pill-on:hover {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: transparent;
+}
+
+.tt-stats-filter {
+	max-width: 260px;
+	margin-bottom: 12px;
+}
+
+.tt-stats-nav {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.tt-stats-mid {
+	text-align: center;
+	min-width: 180px;
+}
+
+.tt-stats-period {
+	font-weight: 600;
+}
+
+.tt-stats-note {
+	margin-bottom: 12px;
+}
+
+.tt-nav-off {
+	opacity: 0.25;
+	pointer-events: none;
+}
+
+/* fade between grid and table */
+.tt-fade {
+	transition: opacity 0.15s ease;
+}
+
+.tt-fading {
+	opacity: 0;
+}
+
+/* cards */
+.tt-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	gap: 12px;
+}
+
+.tt-card {
+	padding: 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	background: var(--background-primary);
+}
+
+.tt-card-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.tt-card-name {
+	font-weight: 600;
+}
+
+.tt-card-sub {
+	font-size: 0.75em;
+	color: var(--text-muted);
+}
+
+.tt-tiles {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.tt-tile {
+	min-width: 0;
+	padding: 6px 10px;
+	border-radius: 8px;
+	background: var(--background-secondary);
+}
+
+.tt-tile-wide {
+	grid-column: span 2;
+}
+
+.tt-tile-k {
+	font-size: 0.7em;
+	color: var(--text-muted);
+}
+
+.tt-tile-v {
+	font-size: 1.3em;
+	font-weight: 600;
+	line-height: 1.2;
+}
+
+.tt-tile-d {
+	font-size: 0.7em;
+	color: var(--text-faint);
+}
+
+.tt-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-top: 4px;
+}
+
+.tt-chip {
+	font-size: 0.7em;
+	padding: 0 6px;
+	border-radius: 6px;
+	background: var(--background-modifier-hover);
+}
+
+.tt-chip-more {
+	color: var(--text-muted);
+}
+
+/* table */
+.tt-scroll {
+	overflow-x: auto;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+}
+
+.tt-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.85em;
+}
+
+.tt-table th {
+	text-align: right;
+	font-weight: 500;
+	color: var(--text-muted);
+	padding: 8px;
+	white-space: nowrap;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tt-table td {
+	text-align: right;
+	vertical-align: top;
+	padding: 8px;
+	white-space: nowrap;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tt-table tr:last-child td {
+	border-bottom: none;
+}
+
+.tt-table th:first-child,
+.tt-table td:first-child {
+	text-align: left;
+	position: sticky;
+	left: 0;
+	background: var(--background-primary);
+}
+
+.tt-table .tt-chips {
+	justify-content: flex-end;
+}
+
+.tt-dot-gap {
+	margin-right: 6px;
+}
+
+/* popup header: year row, stats button on the right, with a gap above the arrows */
+.tt-year-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 28px;
+	margin-bottom: 10px;
+}
+
+/* arrows and stats button share one size */
+.tt-header .tt-nav {
+	width: 28px;
+	height: 28px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+.tt-header .tt-nav svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* grid / table toggle */
+.tt-toggle {
+	--w: 36px;
+	--h: 32px;
+	--gap: 6px;
+	position: relative;
+	display: inline-flex;
+	gap: var(--gap);
+	padding: 3px;
+	border-radius: 12px;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+}
+
+.tt-toggle-thumb {
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: var(--w);
+	height: var(--h);
+	border-radius: 9px;
+	background: var(--interactive-accent);
+	transition: transform 0.22s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+.tt-toggle[data-v='table'] .tt-toggle-thumb {
+	transform: translateX(calc(var(--w) + var(--gap)));
+}
+
+/* the extra .tt-toggle in front beats Obsidian's default button styles */
+.tt-toggle .tt-toggle-btn,
+.tt-toggle .tt-toggle-btn:hover,
+.tt-toggle .tt-toggle-btn:active,
+.tt-toggle .tt-toggle-btn:focus {
+	position: relative;
+	z-index: 1;
+	width: var(--w);
+	height: var(--h);
+	margin: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--text-muted);
+	transition: color 0.2s;
+}
+
+.tt-toggle .tt-toggle-btn:hover {
+	color: var(--text-normal);
+}
+
+.tt-toggle .tt-toggle-btn.on,
+.tt-toggle .tt-toggle-btn.on:hover {
+	color: var(--text-on-accent);
+}
+
+.tt-toggle .tt-toggle-btn:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+
+.tt-toggle-btn svg {
+	width: 18px;
+	height: 18px;
+	transition: transform 0.22s;
+}
+
+.tt-toggle-btn.on svg {
+	transform: scale(1.1);
+}
+
+/* bigger touch targets on phones */
+.is-mobile .tt-toggle {
+	--w: 44px;
+	--h: 40px;
+}
+
+.tt-stats-nav .tt-nav {
+	width: 28px;
+	height: 28px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+.tt-stats-nav .tt-nav svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* undo / discard links */
+.tt-unsaved-actions {
+	display: flex;
+	gap: 12px;
+	flex-shrink: 0;
+}
+
+/* streak tiles with a hover / long-press hint */
+.tt-has-hint {
+	cursor: help;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+/* stats page: refresh button next to the grid/table toggle */
+.tt-stats-right {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.tt-stats-right .tt-refresh,
+.tt-stats-right .tt-refresh:hover {
+	width: 34px;
+	height: 34px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.tt-stats-right .tt-refresh:hover {
+	color: var(--text-normal);
+}
+
+.tt-refresh svg {
+	width: 18px;
+	height: 18px;
+}
+
+.tt-spinning svg {
+	animation: tt-spin 0.6s ease;
+}
+
+@keyframes tt-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.is-mobile .tt-stats-right .tt-refresh,
+.is-mobile .tt-stats-right .tt-refresh:hover {
+	width: 40px;
+	height: 40px;
+}
+
+/* themed tooltip for streak hints */
+.tt-tooltip {
+	position: fixed;
+	z-index: var(--layer-tooltip);
+	max-width: 260px;
+	padding: 8px 10px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	pointer-events: none;
+}
+
+.tt-tooltip-head {
+	margin-top: 6px;
+	font-weight: 600;
+}
+
+.tt-tooltip-head:first-child {
+	margin-top: 0;
+}
+
+.tt-tooltip-line {
+	color: var(--text-muted);
+}
+
+.tt-marks {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	height: 14px;
+}
+
+.tt-mark {
+	display: block;
+	flex-shrink: 0;
+}
+
+.tt-mark-dot {
+	width: 6px;
+	height: 6px;
+}
+
+.tt-mark-ring {
+	width: 12px;
+	height: 12px;
+}
+
+.tt-marks-more {
+	margin-left: 1px;
+	font-size: 0.6em;
+	line-height: 1;
+	color: var(--text-muted);
+}
+
+/* bubble mode: a short bar under the date means there is a note */
+.tt-note-slot {
+	position: relative;
+	z-index: 2;
+	display: flex;
+	justify-content: center;
+	height: 3px;
+}
+
+.tt-note-bar {
+	width: 12px;
+	height: 3px;
+	border-radius: 2px;
+}
+
+.tt-day.tt-has-hint {
+	cursor: pointer;
+}
+
+/* notes in the day panel */
+.tt-icon-btn.tt-note-on {
+	color: var(--interactive-accent);
+}
+
+.tt-note-preview {
+	margin: -2px 0 6px 14px;
+	font-size: 0.75em;
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+.tt-note-preview:hover {
+	color: var(--text-normal);
+}
+
+.tt-note-box {
+	margin: 2px 0 8px 14px;
+}
+
+.tt-note-input {
+	width: 100%;
+	min-height: 80px;
+	resize: vertical;
+	font-size: 0.85em;
+}
+
+.tt-note-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.tt-note-hint {
+	margin-right: auto;
+	font-size: 0.7em;
+	color: var(--text-faint);
+}
+
+.is-mobile .tt-note-hint {
+	display: none;
+}
+
+.tt-note-md {
+	max-height: 200px;
+	overflow-y: auto;
+	padding: 6px 10px;
+	border-radius: 6px;
+	background: var(--background-secondary);
+	font-size: 0.85em;
+}
+
+.tt-note-md > :first-child {
+	margin-top: 0;
+}
+
+.tt-note-md > :last-child {
+	margin-bottom: 0;
+}
+
+/* ----- popup size presets ----- */
+.tt-popup {
+	--tt-u: 1;
+	--tt-btn: 28px;
+	--tt-icon: 14px;
+}
+
+.tt-popup.tt-size-comfortable {
+	--tt-u: 1.25;
+	--tt-btn: 32px;
+	--tt-icon: 16px;
+}
+
+/* width, padding and base text size follow the preset; dates, weekdays and panel text are em-based, so they follow too */
+.tt-popup {
+	width: calc(300px * var(--tt-u));
+	padding: calc(12px * var(--tt-u));
+	font-size: calc(1em * var(--tt-u));
+}
+
+/* buttons and inputs have their own font size, so scale it explicitly */
+.tt-popup
+	:is(
+		.mod-cta,
+		.tt-input,
+		.tt-count-input,
+		.tt-note-input,
+		.tt-note-actions button
+	) {
+	font-size: calc(var(--font-ui-small) * var(--tt-u));
+}
+
+.tt-popup :is(.tt-add input, .tt-add button, .tt-filter-btn) {
+	height: calc(30px * var(--tt-u));
+}
+
+/* header: arrows and stats button */
+.tt-popup .tt-header .tt-nav {
+	width: calc(28px * var(--tt-u));
+	height: calc(28px * var(--tt-u));
+}
+
+.tt-popup .tt-header .tt-nav svg {
+	width: calc(16px * var(--tt-u));
+	height: calc(16px * var(--tt-u));
+}
+
+.tt-popup .tt-year-row {
+	height: calc(28px * var(--tt-u));
+}
+
+/* month and year pickers */
+.tt-popup .tt-picker-cell {
+	height: calc(44px * var(--tt-u));
+}
+
+/* edit mode */
+.tt-popup .tt-swatch {
+	width: calc(20px * var(--tt-u));
+	height: calc(20px * var(--tt-u));
+}
+
+.tt-popup .tt-custom {
+	width: calc(24px * var(--tt-u));
+	height: calc(24px * var(--tt-u));
+}
+
+/* task row buttons: pencil, note, minus, plus, save all share one square size */
+.tt-popup .tt-row .tt-step,
+.tt-popup .tt-row .tt-icon-btn {
+	width: var(--tt-btn);
+	height: var(--tt-btn);
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	line-height: 1;
+	background: var(--interactive-normal);
+	box-shadow: var(--input-shadow);
+	color: var(--text-muted);
+}
+
+.tt-popup .tt-row .tt-step:hover,
+.tt-popup .tt-row .tt-icon-btn:hover {
+	background: var(--interactive-hover);
+	color: var(--text-normal);
+}
+
+.tt-popup .tt-row .tt-icon-btn.tt-note-on,
+.tt-popup .tt-row .tt-icon-btn.tt-note-on:hover {
+	color: var(--interactive-accent);
+}
+
+.tt-popup .tt-row .tt-step svg,
+.tt-popup .tt-row .tt-icon-btn svg {
+	width: var(--tt-icon);
+	height: var(--tt-icon);
+}
+
+.tt-popup .tt-count-input {
+	width: calc(56px * var(--tt-u));
+	height: var(--tt-btn);
+}
+
+/* ----- header: notes on the left, stats and graph on the right ----- */
+.tt-popup .tt-year-row {
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+	justify-content: normal;
+}
+
+.tt-head-left,
+.tt-head-right {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.tt-head-left {
+	justify-content: flex-start;
+}
+
+.tt-head-right {
+	justify-content: flex-end;
+}
+
+/* only these header buttons turn the theme colour on hover (the lines, not the background) */
+.tt-popup .tt-head-btn {
+	transition: color 0.15s;
+}
+
+@media (hover: hover) {
+	.tt-popup .tt-head-btn:hover {
+		color: var(--text-accent);
+		background: var(
+			--interactive-normal
+		); /* same as resting, so only the lines change */
+	}
+}
+
+/* ----- note editor buttons ----- */
+.tt-popup .tt-note-actions .tt-nb {
+	width: var(--tt-btn);
+	height: var(--tt-btn);
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	line-height: 1;
+}
+
+.tt-popup .tt-nb svg {
+	width: var(--tt-icon);
+	height: var(--tt-icon);
+}
+
+.tt-popup .tt-nb-save,
+.tt-popup .tt-nb-save:hover {
+	color: var(--text-accent);
+}
+
+.tt-popup .tt-nb-cancel,
+.tt-popup .tt-nb-cancel:hover {
+	color: var(--text-error);
+}
+
+.tt-popup .tt-nb-close,
+.tt-popup .tt-nb-close:hover {
+	color: var(--color-yellow);
+}
+
+.tt-note-md {
+	cursor: text;
+}
+
+/* live preview while typing a note */
+.tt-note-live {
+	position: fixed;
+	z-index: var(--layer-tooltip);
+	box-sizing: border-box;
+	overflow-y: auto;
+	padding: 10px 12px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	box-shadow: var(--shadow-s);
+	pointer-events: none; /* never blocks clicks, never counts as "outside" */
+}
+
+.tt-note-live-label {
+	margin-bottom: 4px;
+	font-size: 0.7em;
+	color: var(--text-faint);
+}
+
+.tt-note-live-body > :first-child {
+	margin-top: 0;
+}
+
+.tt-note-live-body > :last-child {
+	margin-bottom: 0;
+}
+
+/* ----- layout: calendar | gap | task list | footer ----- */
+.tt-popup {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden; /* the popup itself never scrolls; only the task list does */
+}
+
+.tt-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.tt-top,
+.tt-bottom {
+	flex: none;
+}
+
+/* the calendar stays centred at its normal width, however wide the popup gets */
+.tt-center {
+	width: 100%;
+	max-width: calc(276px * var(--tt-u));
+	margin: 0 auto;
+}
+
+/* extra height collects here, between the calendar and the tasks */
+.tt-spacer {
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+.tt-popup .tt-panel {
+	flex: 0 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	margin-top: 10px;
+	padding-top: 0;
+}
+
+.tt-popup .tt-panel-title {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	margin: 0;
+	padding: 10px 0 6px;
+	background: var(--background-primary);
+}
+
+/* ----- edge handles ----- */
+.tt-rz {
+	position: absolute;
+	z-index: 5;
+	touch-action: none;
+}
+
+.tt-rz-r {
+	top: 8px;
+	bottom: 8px;
+	right: 0;
+	width: 6px;
+	cursor: ew-resize;
+}
+
+.tt-rz-t {
+	left: 8px;
+	right: 8px;
+	top: 0;
+	height: 6px;
+	cursor: ns-resize;
+}
+
+.tt-rz:hover {
+	background: var(--background-modifier-border-hover);
+	opacity: 0.6;
+}
+
+.tt-edge {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: calc(22px * var(--tt-u));
+	margin-top: 6px;
+	cursor: ns-resize;
+	touch-action: none;
+}
+
+.tt-grip {
+	width: 36px;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--background-modifier-border-hover);
+}
+
+.tt-popup .tt-reset-btn {
+	position: absolute;
+	right: 0;
+	top: 50%;
+	transform: translateY(-50%);
+	width: 22px;
+	height: 22px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--interactive-normal);
+	box-shadow: var(--input-shadow);
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.tt-popup .tt-reset-btn svg {
+	width: 13px;
+	height: 13px;
+}
+
+.is-mobile .tt-rz,
+.is-mobile .tt-edge {
+	display: none;
+}
+
+/* ----- notes page (the tabs, filter and arrows reuse the stats page styles) ----- */
+.tt-notes-page .tt-np-search {
+	display: block;
+	width: 100%;
+	max-width: 420px;
+	margin: 0 0 12px;
+}
+
+.tt-np-list {
+	max-width: 760px;
+}
+
+.tt-np-month {
+	margin: 20px 0 6px;
+	padding-bottom: 4px;
+	font-size: 1.1em;
+	font-weight: 600;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tt-np-month:first-child {
+	margin-top: 0;
+}
+
+.tt-np-day {
+	margin: 12px 0 6px;
+	font-size: 0.8em;
+	color: var(--text-muted);
+}
+
+.tt-np-entry {
+	margin: 0 0 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	background: var(--background-primary);
+}
+
+.tt-np-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.tt-np-task {
+	flex: 1;
+	min-width: 0;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tt-notes-page .tt-np-btn,
+.tt-notes-page .tt-np-btn:hover {
+	width: 28px;
+	height: 28px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.tt-np-btn svg {
+	width: 16px;
+	height: 16px;
+}
+
+.tt-np-md {
+	cursor: text;
+}
+
+.tt-np-md > :first-child {
+	margin-top: 0;
+}
+
+.tt-np-md > :last-child {
+	margin-bottom: 0;
+}
+
+.tt-notes-page .tt-np-input {
+	width: 100%;
+	min-height: 110px;
+	resize: vertical;
+}
+
+.tt-np-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.tt-np-hint {
+	margin-right: auto;
+	font-size: 0.75em;
+	color: var(--text-faint);
+}
+
+.is-mobile .tt-np-hint {
+	display: none;
+}
+
+.tt-notes-page .tt-np-actions .tt-np-ib {
+	width: 32px;
+	height: 32px;
+	min-width: 0;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+.tt-np-ib svg {
+	width: 16px;
+	height: 16px;
+}
+
+.tt-notes-page .tt-np-save,
+.tt-notes-page .tt-np-save:hover {
+	color: var(--text-accent);
+}
+
+.tt-notes-page .tt-np-cancel,
+.tt-notes-page .tt-np-cancel:hover {
+	color: var(--text-error);
+}
+
+.tt-np-empty {
+	padding: 12px 0;
+	font-size: 0.9em;
+	color: var(--text-faint);
+}
+
+/* ----- graph page (tabs, filter-style controls and arrows reuse the stats page styles) ----- */
+.tt-toggle[data-v='bar'] .tt-toggle-thumb {
+	transform: translateX(calc(var(--w) + var(--gap)));
+}
+
+.tt-graph-page .tt-gr-controls {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+.tt-graph-page .tt-gr-select {
+	max-width: 160px;
+}
+
+/* the Normalize and Notes pills match the period tabs */
+.tt-gr-controls .tt-pill {
+	height: auto;
+	padding: 3px 14px;
+	font-size: 0.85em;
+	border-radius: 999px;
+	background: transparent;
+	box-shadow: none;
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+}
+
+.tt-gr-controls .tt-pill:hover {
+	background: var(--background-modifier-hover);
+}
+
+.tt-gr-controls .tt-pill.tt-pill-on,
+.tt-gr-controls .tt-pill.tt-pill-on:hover {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: transparent;
+}
+
+/* legend = the shared task filter */
+.tt-gr-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 12px;
+}
+
+.tt-graph-page .tt-gr-chip,
+.tt-graph-page .tt-gr-chip:hover {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: auto;
+	padding: 2px 10px;
+	font-size: 0.85em;
+	border-radius: 999px;
+	background: transparent;
+	box-shadow: none;
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+}
+
+.tt-graph-page .tt-gr-chip.tt-gr-off {
+	opacity: 0.55;
+}
+
+.tt-gr-dot {
+	width: 8px;
+	height: 8px;
+}
+
+/* the chart */
+.tt-gr-wrap {
+	position: relative;
+}
+
+.tt-gr-chart {
+	width: 100%;
+}
+
+.tt-gr-svg {
+	display: block;
+	touch-action: pan-y; /* a finger can scrub sideways, and still scroll the page */
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.tt-gr-hit {
+	cursor: pointer;
+}
+
+.tt-gr-tip {
+	position: absolute;
+	z-index: 5;
+	min-width: 170px;
+	max-width: 280px;
+	padding: 8px 10px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	pointer-events: none;
+}
+
+.tt-gr-tip.tt-gr-tip-touch {
+	pointer-events: auto;
+}
+
+.tt-gr-tip-head {
+	margin-bottom: 4px;
+	font-weight: 600;
+}
+
+.tt-gr-tip-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.tt-gr-tip-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tt-gr-tip-val {
+	margin-left: 14px;
+	font-variant-numeric: tabular-nums;
+}
+
+.tt-gr-tip-notes {
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+}
+
+.tt-gr-tip-note-task {
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.tt-gr-tip-open {
+	width: 100%;
+	margin-top: 8px;
+}
+
+.tt-gr-hint {
+	margin-top: 8px;
+}
+
+/* ----- graph animations and the smooth/straight toggle ----- */
+.tt-toggle[data-v='smooth'] .tt-toggle-thumb {
+	transform: translateX(calc(var(--w) + var(--gap)));
+}
+
+/* hidden for bar charts */
+.tt-gr-hidden {
+	display: none !important;
+}
+
+.tt-gr-chart {
+	position: relative;
+}
+
+/* the old chart that fades out on top of the new one */
+.tt-gr-old {
+	position: absolute;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+}
+
+/* ----- sliding selection square on the popup calendar ----- */
+.tt-grid {
+	position: relative;
+}
+
+.tt-selbox {
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	border: 1px solid var(--interactive-accent);
+	border-radius: 6px;
+	background: var(--background-modifier-hover);
+	pointer-events: none;
+}
+
+.tt-selbox.tt-selbox-anim {
+	transition: transform 0.22s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+/* stats: tied dates open the calendar */
+.tt-chip-link {
+	cursor: pointer;
+}
+
+.tt-chip-link:hover {
+	color: var(--text-accent);
+	text-decoration: underline;
+}
+
+/* graph tooltip on touch: tap a note to open it */
+.tt-gr-tip-note-link {
+	cursor: pointer;
+	text-decoration: underline;
+	text-decoration-color: var(--text-faint);
+}
+
+/* notes page: the note brought into view flashes once */
+.tt-np-entry.tt-np-flash {
+	animation: tt-np-flash 1.8s ease;
+}
+
+@keyframes tt-np-flash {
+	0%,
+	60% {
+		border-color: var(--interactive-accent);
+		box-shadow: 0 0 0 2px var(--interactive-accent);
+	}
+	100% {
+		border-color: var(--background-modifier-border);
+		box-shadow: 0 0 0 0 transparent;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tt-np-entry.tt-np-flash {
+		animation: none;
+		border-color: var(--interactive-accent);
+	}
+}
+
+/* ----- graph zoom ----- */
+.tt-gr-zoombar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 2px;
+	margin: 0 0 4px;
+}
+
+.tt-graph-page .tt-gr-zbtn,
+.tt-graph-page .tt-gr-zbtn:hover,
+.tt-graph-page .tt-gr-zlabel,
+.tt-graph-page .tt-gr-zlabel:hover {
+	height: 28px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+.tt-graph-page .tt-gr-zbtn {
+	width: 28px;
+}
+
+.tt-graph-page .tt-gr-zlabel {
+	min-width: 48px;
+	font-size: 0.85em;
+}
+
+.tt-gr-zbtn svg {
+	width: 16px;
+	height: 16px;
+}
+
+.tt-graph-page .tt-gr-zbtn:disabled {
+	opacity: 0.35;
+}
+
+@media (hover: hover) {
+	.tt-graph-page .tt-gr-zbtn:not(:disabled):hover,
+	.tt-graph-page .tt-gr-zlabel:hover {
+		color: var(--text-accent);
+	}
+}
+
+/* scroll bar under the chart, lined up with the plot area */
+.tt-gr-track {
+	position: relative;
+	height: 10px;
+	margin: 6px 12px 0 40px;
+	border-radius: 5px;
+	background: var(--background-modifier-border);
+	touch-action: none;
+	cursor: pointer;
+}
+
+.tt-gr-thumb {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	min-width: 18px;
+	border-radius: 5px;
+	background: var(--text-faint);
+	cursor: grab;
+}
+
+.tt-gr-thumb:hover {
+	background: var(--text-muted);
+}
+
+.is-mobile .tt-gr-track {
+	height: 16px;
+}
+
+.tt-gr-busy .tt-gr-hit {
+	pointer-events: none;
+}
